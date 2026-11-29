@@ -52,6 +52,8 @@ removes its quarantine flag after installing it.
 
 notepanel lives in the menu bar, as a note icon, and has no Dock icon. The shortcut needs no
 Accessibility permission. To start notepanel when you log in, turn on **Open at login** in Settings.
+The first time, the panel opens on a note, Welcome to notepanel, where you can try the basic
+formatting and see the main keys. Delete it when you're done.
 
 To update, run `brew upgrade notepanel`. It quits notepanel first, so open it again afterwards.
 
