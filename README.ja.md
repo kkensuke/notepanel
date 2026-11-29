@@ -37,7 +37,7 @@ open /Applications/notepanel.app
 
 アプリは ad hoc 署名で、Apple の公証を受けていないため、そのままでは macOS が開くのを拒む。Homebrew がインストール後に quarantine 属性を外す。
 
-notepanel はメニューバーにノートのアイコンとして常駐し、Dock にはアイコンを出さない。ショートカットにアクセシビリティの許可は要らない。ログイン時に起動するには、設定画面で **Open at login** をオンにする。
+notepanel はメニューバーにノートのアイコンとして常駐し、Dock にはアイコンを出さない。ショートカットにアクセシビリティの許可は要らない。ログイン時に起動するには、設定画面で **Open at login** をオンにする。初めて開くと、パネルにノート「Welcome to notepanel」が出る。基本の書式を試せて、主なキーも載っている。読み終えたら消してよい。
 
 更新するには、`brew upgrade notepanel` を実行する。先に notepanel を終了するので、更新後にもう一度開く。
 

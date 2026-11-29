@@ -206,6 +206,17 @@ inFolder { folder in
     equal(Set(store.list().map(\.name)), ["hello", "Untitled", "Untitled 2"])
 }
 
+// The welcome note goes only into a notes folder that doesn't exist yet, named after its first line.
+inFolder { folder in
+    let store = NoteStore(dataFolder: folder)
+    store.addWelcomeNote("# Welcome\n\ntext")
+    equal(store.list().map(\.name), ["Welcome"])
+    equal(store.read("Welcome"), "# Welcome\n\ntext")
+    try FileManager.default.removeItem(at: store.url("Welcome"))
+    store.addWelcomeNote("# Welcome\n\ntext")
+    equal(store.list().map(\.name), [String]())
+}
+
 // The file name follows the first line, stays unique, and stops following once renamed.
 inFolder { folder in
     let store = NoteStore(dataFolder: folder)
