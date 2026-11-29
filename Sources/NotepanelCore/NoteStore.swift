@@ -203,6 +203,16 @@ public final class NoteStore {
         return name
     }
 
+    /// Puts a note with `text`, named after its first line, in a notes folder that doesn't exist
+    /// yet, as on the first run. A folder used before is left as it is, even with no notes, so a
+    /// note deleted there doesn't come back. If writing fails, there's just no such note.
+    public func addWelcomeNote(_ text: String) {
+        let manager = FileManager.default
+        guard !manager.fileExists(atPath: folder.path), let name = titleFromText(text) else { return }
+        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? Data(text.utf8).write(to: url(name), options: .withoutOverwriting)
+    }
+
     /// Renames a note's file and returns the name used, which is the proposal trimmed.
     /// A name the user gives stops the file from following the note's first line.
     public func rename(_ name: String, to proposed: String) throws -> String {
