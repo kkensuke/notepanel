@@ -24,7 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var showsIcon = true
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        controller = PanelController(store: NoteStore(dataFolder: Prefs.dataFolder))
+        let store = NoteStore(dataFolder: Prefs.dataFolder)
+        store.addWelcomeNote(welcomeNote)
+        controller = PanelController(store: store)
         controller.toggleSettings = { [weak self] in self?.settingsWindow.toggle() }
         controller.onScreenChange = { [weak self] in self?.settingsWindow.model.refreshPlace() }
         let model = settingsWindow.model
