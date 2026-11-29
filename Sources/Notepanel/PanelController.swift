@@ -90,10 +90,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         store.flush()
     }
 
-    /// Hides the panel if it's in front, and otherwise brings it forward. The switcher's window
-    /// counts as the panel.
+    /// Hides the panel while it's on screen, wherever the focus is, and otherwise shows it.
     func toggle() {
-        if panel.isVisible && (panel.isKeyWindow || switcher.isKey) { hide() } else { show() }
+        if panel.isVisible { hide() } else { show() }
     }
 
     func newNote() {
