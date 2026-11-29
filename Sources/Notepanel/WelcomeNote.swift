@@ -22,13 +22,29 @@ $$
 $$
 
 ## Keys
+### From any app
+- ⌃⌘N show or hide notes (set more in Settings)
+
+### In the panel
 - ⌘N new note
-- ⌘P switch notes
-- ⌘F search all notes
+- ⌘P switch notes, then ↑ / ↓ and ↩
+- ⌘F find in this note and the others
+- ⌃⇥ / ⌃⇧⇥ next / previous note
+- ⌘1 … ⌘9 open a pinned note
 - ⌘Y earlier versions of this note
+- ⌘+ / ⌘− bigger / smaller text
+- ⌃⌘M default place and size, and back
 - ⌘W or Esc hide the panel
 - ⌘, settings
 - ⇧⌘/ all the keys
+
+### Editing
+- ⌥↑ / ⌥↓ move lines up / down
+- ⇧⌥↑ / ⇧⌥↓ copy lines up / down
+- ⇧⌘K delete the line
+- ⌘D select the next match
+- ⌥-click add a cursor
+- ⌘K make a link
 
 Done? ⌘P, then ⌘⌫, moves this note to the Trash.
 
