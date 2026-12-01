@@ -1,0 +1,44 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:notepanel}",
+            "name": "Debug NotepanelChecks",
+            "target": "NotepanelChecks",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug NotepanelChecks"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:notepanel}",
+            "name": "Release NotepanelChecks",
+            "target": "NotepanelChecks",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release NotepanelChecks"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:notepanel}",
+            "name": "Debug Notepanel",
+            "target": "Notepanel",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug Notepanel"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:notepanel}",
+            "name": "Release Notepanel",
+            "target": "Notepanel",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release Notepanel"
+        }
+    ]
+}
