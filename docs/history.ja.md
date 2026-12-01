@@ -3,7 +3,7 @@
 - 状態：実装済み。決定事項は §10 にまとめた。
 - 作成：2026-11-14
 - 対象のコード：`kkensuke/notepanel` の `c339216`
-- 関連：`docs/design.md` の §5.3（ノートとファイル）、§5.7（保存）、§5.8（設定）、§5.9（ブリッジのメッセージ）、§6（ショートカット一覧）
+- 関連：`docs/design.ja.md` の §5.3（ノートとファイル）、§5.7（保存）、§5.8（設定）、§5.9（ブリッジのメッセージ）、§6（ショートカット一覧）
 
 ## 1. 目的と範囲
 
@@ -16,7 +16,7 @@
 
 ## 2. 現状と課題
 
-現在の実装（`NoteStore.backUp`、`docs/design.md` §5.7）は次のとおりである。
+現在の実装（`NoteStore.backUp`、`docs/design.ja.md` §5.7）は次のとおりである。
 
 - 保存でファイルを上書きする直前に、元の内容を `~/Library/Application Support/notepanel/Backups/` に `日時 名前.md` として書く。名前は先頭 100 文字まで。
 - 1 ノートにつき最短 10 分ごと（`backupInterval`）。直前に版を作った時刻は、メモリ上の `lastBackup` で覚える。空のファイルは残さない。版を書けなくても保存は続ける。
@@ -52,7 +52,7 @@
 | | 透明性 | アプリの外（Finder、grep、Quick Look）から読めるか |
 | | 性能 | 300 ms ごとの自動保存を遅くしないか |
 | 保存先 | 設定の単純さ | 設定項目の数と、意味の分かりやすさ |
-| | 方針との整合 | ノートのフォルダには何も書かない（`docs/design.md` §5.3、§5.4）という方針を守れるか |
+| | 方針との整合 | ノートのフォルダには何も書かない（`docs/design.ja.md` §5.3、§5.4）という方針を守れるか |
 | | 置き場所 | 履歴もクラウドのフォルダに置けるか。既存の任意のフォルダを、そのままノートのフォルダにできるか |
 | | 追従 | ノートのフォルダを移動・同期したとき、履歴もついてくるか |
 | | 分離 | 複数のノートのフォルダを使っても、履歴が混ざらないか |
@@ -245,7 +245,7 @@ public func versionsToKeep(_ dates: [Date], now: Date, limit: TimeInterval?) -> 
 
 ### 5.5 履歴画面
 
-- 開閉：⌘Y か、ノート名の左の保存状態のアイコンのクリック（`docs/design.md` §5.2）。パネル全体を覆う。開いている間、ノートは見えなくなるだけで、何も変わらない。切替画面（⌘P）はパネルの外の別のウインドウにあるので、同時に開ける。
+- 開閉：⌘Y か、ノート名の左の保存状態のアイコンのクリック（`docs/design.ja.md` §5.2）。パネル全体を覆う。開いている間、ノートは見えなくなるだけで、何も変わらない。切替画面（⌘P）はパネルの外の別のウインドウにあるので、同時に開ける。
 - 対象：開いているノートの版を、新しい順に並べる。
 - 配置：上に版の一覧、下に選んだ版の本文を置く。本文は `<pre>` で読み取り専用に表示し、フォントと文字サイズはノートと同じにする。
 - 一覧の行：日時と、全文をコピーするボタンを置く。
@@ -315,11 +315,11 @@ public func versionsToKeep(_ dates: [Date], now: Date, limit: TimeInterval?) -> 
   - ノートのフォルダを変更していた利用者は、更新後は既定の notepanel フォルダで開く。notepanel フォルダを選び直し、ノートをその中の `Notes/` に移してもらう。元のノートはそのまま残り、失われない。
   - 以上をリリースノートに書く。
 - Homebrew の cask：`.github/workflows/release.yml` が書く cask の `zap` に、既定の notepanel フォルダの `History` と `settings.json` を加える。旧 `Backups` も残す。既定の場所以外にある notepanel フォルダは、ノートと同じく `zap` の対象外とする。
-- 文書を更新する：`docs/design.md`（§5.1 のメニュー、§5.3、§5.7、§5.8 の表、§5.9、§6、§8）、`README.md`、`README.ja.md`（バックアップの説明、メニュー、アンインストール）。
+- 文書を更新する：`docs/design.ja.md`（§5.1 のメニュー、§5.3、§5.7、§5.8 の表、§5.9、§6、§8）、`README.md`、`README.ja.md`（バックアップの説明、メニュー、アンインストール）。
 
 ## 7. 変更するファイル
 
-この節は、実装した時点のファイルで書いている。その後のファイルの分け方は `docs/design.md` の表 2 にある。
+この節は、実装した時点のファイルで書いている。その後のファイルの分け方は `docs/design.ja.md` の表 2 にある。
 
 表9：変更するファイル
 
@@ -335,7 +335,7 @@ public func versionsToKeep(_ dates: [Date], now: Date, limit: TimeInterval?) -> 
 | `web/index.html`、`web/style.css` | 履歴画面の要素と見た目を加える。行の見た目は切替画面のものを使い回す |
 | `Sources/NotepanelChecks/main.swift`、`editor/test/logic.test.js`、`editor/smoke/browser.mjs` | テスト（§8）。`NoteStore` の初期化を使う既存の 10 か所も直す |
 | `.github/workflows/release.yml` | cask の `zap`（§6） |
-| `docs/design.md`、`README.md`、`README.ja.md` | §6 のとおり |
+| `docs/design.ja.md`、`README.md`、`README.ja.md` | §6 のとおり |
 
 ## 8. テスト
 
