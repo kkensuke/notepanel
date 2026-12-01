@@ -75,8 +75,8 @@ panel), copy the new app to `/Applications`, and open it.
 
 ## Using it
 
-- **Show and hide.** Press `Ctrl+Cmd+N`, or click the menu bar icon. `Esc` or
-  `Cmd+W` hides the panel.
+- **Show and hide.** Press `Ctrl+Cmd+N`, or choose Show Notes in the menu bar icon's menu.
+  `Esc` or `Cmd+W` hides the panel.
 - **Notes.** `Cmd+N` starts a new note. `Cmd+P`, or the list button at the left of the title
   bar, opens the switcher at the panel's left: a list of your notes, with the open one chosen.
   `Up` and `Down` show each note beside the list, and `Return` or `Esc` closes the switcher on
@@ -124,8 +124,9 @@ panel), copy the new app to `/Applications`, and open it.
 - **Dropping files.** Drop a text file, such as a Markdown file, on the note to insert its text
   where you drop it. The file itself isn't opened or changed. Several files go in on separate
   lines, and files that aren't text are skipped. `Cmd+Z` undoes it.
-- **Menu.** Right-click the menu bar icon (or Control-click it) for New Note, Search Notes,
-  Settings, Keyboard Shortcuts, the history folder and Quit. Each item shows its key in the panel.
+- **Menu.** Click the menu bar icon for Show Notes, New Note, Search Notes, Settings, Keyboard
+  Shortcuts, the history folder, notepanel on GitHub and Quit. An item that has a key in the panel
+  shows it.
 - **Keys.** `Shift+Cmd+/` in the panel lists all the keys. The list is also in Settings →
   Shortcuts and in the menu bar icon's menu.
 - **Size.** The panel keeps the size you give it. `Cmd+Plus` and `Cmd+Minus` change the
@@ -247,7 +248,7 @@ Editing:
   its own shortcut, even if that feature is turned off in the app. Remove the shortcut in that app,
   or, for a default such as `Ctrl+Cmd+N`, press the ↺ button next to the field.
 - **I need an earlier version of a note.** Press `Cmd+Y` in the note, or click the icon left of its
-  name. For a note that's gone, or one renamed in Finder, right-click the menu bar icon and choose
+  name. For a note that's gone, or one renamed in Finder, click the menu bar icon and choose
   Open History Folder: each note's versions are in a folder named after it.
 - **Uninstalling.** Turn off Open at login, then run `brew uninstall notepanel`, which also quits
   notepanel. If you built the app yourself, quit notepanel and delete `/Applications/notepanel.app`.

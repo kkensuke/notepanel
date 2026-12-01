@@ -58,8 +58,6 @@ final class PanelController: NSObject, NSWindowDelegate {
         switcher.bridge.onMessage = { [weak self] type, body in self?.handleSwitcher(type, body) }
     }
 
-    var isVisible: Bool { panel.isVisible }
-
     // MARK: - Showing and hiding
 
     func show() {
