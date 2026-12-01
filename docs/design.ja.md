@@ -37,7 +37,7 @@ ponytail の指示に従い、次の順で手段を選ぶ。
 2. macOS 標準機能を使う：NSPanel、WKWebView、Carbon の `RegisterEventHotKey`、`NSStatusItem`、`FileManager`、`UserDefaults`、`SMAppService`。
 3. 外部依存は CodeMirror 6 と KaTeX（どちらも MIT）だけにする。CodeMirror 6 はビルド時に esbuild で 1 ファイルにまとめ、KaTeX は配布されているファイルを `web/katex/` に写す。どちらもリポジトリに含める。Swift 側の依存はゼロ。
 4. コードは新しく書く。tinycast（AGPL-3.0）は設計だけ参考にし、コードは写さない。
-5. アプリの表示とコードの中身（コメント、テストデータを含む）は英語にする。この設計書は日本語のままにする。
+5. アプリの表示とコードの中身（コメント、テストデータを含む）は英語にする。設計書（`docs/`）は、日本語版（`*.ja.md`）と英語版（`*.md`）を置き、内容をそろえる。
 
 ### 3.1 構成を Swift＋WKWebView にする理由
 
@@ -53,9 +53,9 @@ ponytail の指示に従い、次の順で手段を選ぶ。
 | JavaScript（エディタ・切替画面） | 約 300 行 |
 | HTML・CSS | 約 100 行 |
 
-これは当初の見込みである。機能を加えた現在（v0.4 の後）は、`NotepanelChecks` を除く Swift が約 3200 行、`editor/src` の JavaScript が約 1400 行ある。
+これは当初の見込みである。機能を加えた現在（2026-12-01）は、`NotepanelChecks` を除く Swift が約 3300 行、`editor/src` の JavaScript が約 1900 行ある。
 
-CodeMirror 6 に Markdown の色分け（lang-markdown）を含めて esbuild で minify すると、約 535 KB（gzip 約 183 KB）になる。ローカルから 1 回読むだけなので、呼び出し速度には影響しない見込み。
+CodeMirror 6 に Markdown の色分け（lang-markdown）を含めて esbuild で minify すると、約 535 KB（gzip 約 183 KB）になる。ローカルから 1 回読むだけなので、呼び出し速度には影響しない見込み。現在（2026-12-01）の `web/editor.js` は、アプリのコードを含めて約 571 KB（gzip 約 196 KB）である。
 
 KaTeX は `editor.js` に含めない。スクリプトが 273 KB、スタイルが 25 KB、woff2 のフォント 20 個が合わせて 260 KB あり、ノートが数式を初めて表示するときに読み込む（§5.5）。
 
@@ -94,6 +94,7 @@ KaTeX は `editor.js` に含めない。スクリプトが 273 KB、スタイル
 | `Prefs` | `Prefs.swift` | `UserDefaults` のキーと既定値、その読み書き、ショートカット（`Shortcut`） |
 | 設定画面 | `Settings.swift`、`ShortcutRecorder.swift` | SwiftUI の設定画面、ショートカットの録画 |
 | `KeysWindow` | `KeysWindow.swift` | キー操作の一覧 |
+| `welcomeNote` | `WelcomeNote.swift` | 初回の起動で置く、使い方のノートの本文（§5.3） |
 | `NoteStore` | `NotepanelCore/NoteStore.swift` | 一覧・読み込み・保存・新規・名前変更・ゴミ箱、自動保存、外部変更と衝突の検知 |
 | 純粋関数 | `NotepanelCore/Logic.swift` | 1 行目からの名前、追従の判定、`Untitled N` の命名、名前の検証、衝突時の名前、⌃⌘M で置く位置と戻すかの判定、ショートカットに使える修飾キー、版の名前と間引き、ピン留めの一覧 |
 | エディタ | `editor/src/` | `main.js`（Swift からのメッセージを各部に渡す）、`editor.js`（CodeMirror 6 の設定、ノートごとの状態保持、検索の印、文字数、Esc の最終処理）、`switcher.js`（切替画面。同じページを切替画面のウインドウに読み込む）、`history.js`（以前の版の画面）、`footer.js`（フッターの大きさ）、`dom.js`（各部が使う要素とボタン）、`math.js`（数式のポップアップ、KaTeX の読み込み）、`physics.js`（KaTeX に渡す、LaTeX の physics パッケージと同じ結果になるマクロ）、`logic.js`（純粋関数） |
@@ -105,7 +106,7 @@ KaTeX は `editor.js` に含めない。スクリプトが 273 KB、スタイル
 ### 5.1 呼び出し
 
 - ホットキー（既定は ⌃⌘N）で表示・非表示を切り替える。表示中なら、フォーカスがほかのアプリにあっても隠す。新規ノートと検索のホットキーは、既定では割り当てない。
-- メニューバーアイコンは既定で表示し、設定で隠せる。クリックすると「Show Notes」「New Note」「Search Notes」「Settings…」「Keyboard Shortcuts」「Open History Folder」「notepanel on GitHub」「Quit notepanel」のメニューを出す。パネルはふつうホットキーで出すので、クリックではパネルを切り替えずにメニューを出す。メニューは起動時に一度だけ作って `statusItem.menu` に付けておく。そのため、マウスボタンを押した時点でメニューが開き、押したままドラッグして項目を選べる。「Show Notes」はパネルを出し、出ていればパネルにフォーカスを移す。ホットキーは設定で変えられるので、この項目にはキーを表示しない。「notepanel on GitHub」はリポジトリのページを開く。ほかの項目の右には、パネルで同じことをするキーを表示する。アイコンを隠しているときは、パネルで ⌘, を押すか、アプリをもう一度開く（Finder や Spotlight から）と設定画面が開く。パネル、設定画面、キー操作の一覧では ⌘Q で終了する。
+- メニューバーアイコンは既定で表示し、設定で隠せる。クリックすると「Show Notes」「New Note」「Search Notes」「Settings…」「Keyboard Shortcuts」「Open History Folder」「notepanel on GitHub」「Quit notepanel」のメニューを出す。パネルはふつうホットキーで出すので、クリックではパネルを切り替えずにメニューを出す。メニューは起動時に一度だけ作って `statusItem.menu` に付けておく。そのため、マウスボタンを押した時点でメニューが開き、押したままドラッグして項目を選べる。「Show Notes」はパネルを出し、出ていればパネルにフォーカスを移す。ホットキーは設定で変えられるので、この項目にはキーを表示しない。「notepanel on GitHub」はリポジトリのページを開く。パネルに同じことをするキーがある項目は、右にそのキーを表示する。アイコンを隠しているときは、パネルで ⌘, を押すか、アプリをもう一度開く（Finder や Spotlight から）と設定画面が開く。パネル、設定画面、キー操作の一覧では ⌘Q で終了する。
 - パネルか切替画面のウインドウがキー入力を受けるようになったとき（`windowDidBecomeKey`）、アプリをアクティブにする。Rectangle などのウインドウ管理ツールは、アクティブなアプリの、フォーカスのあるウインドウを動かす。そのため、アプリが非アクティブのままだと、パネルではなく下のアプリのウインドウが動く。アクティブにするには、`NSApp.activate()` ではなく `NSApp.activate(ignoringOtherApps: true)` を使う。メニューバー常駐型のアプリでは、ほかのアプリを使っている最中に `NSApp.activate()` を呼んでも、ウインドウが前面に出ないという報告があるため（[Apple Developer Forums](https://developer.apple.com/forums/thread/836619)）。macOS がアクティブ化を断ったときは、アプリが非アクティブのまま、パネルがキー入力を受ける。
 - アクティブにする直前に、最前面のアプリを記録する。パネルを出したときだけでなく、ほかのアプリを使ってからパネルをクリックしたときにも記録し直す。隠すときに、notepanel か記録したアプリが最前面なら、記録したアプリにフォーカスを戻す。別のアプリに移っていれば何もしない（tinycast と同じ）。設定画面かキー操作の一覧からパネルを出したときは何も記録せず、隠すとフォーカスはその画面に残る。
 - パネルの設定は tinycast に合わせる：`.nonactivatingPanel`、`isFloatingPanel = true`、`hidesOnDeactivate = false`、`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]`、`level = .floating`。
@@ -164,17 +165,18 @@ KaTeX は `editor.js` に含めない。スクリプトが 273 KB、スタイル
 - ピン留めしたノートは、一覧の先頭に（ピン留めしたものの中では利用者が決めた順に）並べ、アイコンを塗りつぶして示す。新しくピン留めしたノートは最後に加わる。検索欄が空のときは、キーの表示（⌘1 など）をドラッグするか、⌥↑ / ⌥↓ で並べ替える。検索中は一致の順に並ぶので並べ替えない。⌘1〜⌘9 で 1〜9 番目のピン留めを開く。そのキーは、ピン留めの行のピンの左に薄く表示する。ピン留めは `UserDefaults` に保存先フォルダごとに記録し、ノートの名前が変われば追従し、ゴミ箱へ移せば外す。ノートのフォルダには何も書かない。
 - 日本語入力の変換中は、Enter・Esc・矢印キーを切替画面の操作に使わない。
 - 本文の検索に使うため、切替画面を開くときに全ノートの本文をまとめて JS に渡す。
+
+  `// shortcut: 全ノートの本文を一括送信する。合計が数十 MB になったら Swift 側の検索に切り替える`
+
 - 切替画面を開く前に、名前の入力を確定して保存する（`PanelController.save`）。一覧はファイルから作るので、保存と、1 行目に追従する改名を済ませておかないと、開いているノートが古い名前で並ぶ。以前の版の画面を開く前と、終了の前にも同じことを行う。
 - ⌘Y か保存状態のアイコン（§5.2）で開く以前の版の画面は、パネル全体を覆う。切替画面はパネルの外にあるので、同時に開ける（`docs/switcher.ja.md` §4.1）。⌃Tab と ⌃⌘M も、切替画面を開いたまま使える。
 - フッターにメッセージが出たら、以前の版の画面を閉じる。以前の版の画面はフッターを隠すので、開いたままではメッセージが見えない。切替画面は、ノートの横にあってフッターを隠さないので、閉じない。
-
-  `// shortcut: 全ノートの本文を一括送信する。合計が数十 MB になったら Swift 側の検索に切り替える`
 
 ### 5.5 編集
 
 CodeMirror 6 に次の拡張を入れる。
 
-- キーマップ：`defaultKeymap`（`standardKeymap` を含む）、`historyKeymap`、`searchKeymap`、`indentWithTab`。その前に ⌘L（`selectLine`）、⇧⌘Enter（上に行を挿入）、書式記号のキー（⌘B・⌘I・⇧⌘X・⌘E・⌘K、表5）、⌘←・⇧⌘←・Home・⌘⌫（下記）を置く。⌘I は、既定の割り当て（`selectParentSyntax`：構文上の親を選択）より前に置いて、斜体を優先する。
+- キーマップ：`defaultKeymap`（`standardKeymap` を含む）、`historyKeymap`、⌘D（`selectNextOccurrence`）と ⇧⌘L（`selectSelectionMatches`）、`indentWithTab`。CodeMirror の `searchKeymap` は入れない。検索は切替画面で行うためである（§5.4）。これらの前に ⌘L（`selectLine`）、⇧⌘Enter（上に行を挿入）、書式記号のキー（⌘B・⌘I・⇧⌘X・⌘E・⌘K、表5）、⌘←・⇧⌘←・Home・⌘⌫（下記）を置く。⌘I は、既定の割り当て（`selectParentSyntax`：構文上の親を選択）より前に置いて、斜体を優先する。
 - `history()`、`drawSelection()`、`dropCursor()`、`highlightSpecialChars()`、`EditorState.allowMultipleSelections`
 - `EditorView.clickAddsSelectionRange`：⌥クリックでカーソルを追加する（VS Code と同じ。CodeMirror の既定は ⌘クリック）
 - `rectangularSelection`：⇧⌥ドラッグで矩形選択する（VS Code と同じ。CodeMirror の既定は ⌥ドラッグ）
@@ -216,7 +218,7 @@ CodeMirror 6 に次の拡張を入れる。
   - コピーする行からは、最初の囲みの行のインデントの分だけ、行頭の空白を除く。箇条書きの中のコードを、そのまま貼り付けられるようにするためである。引用の中のブロックでは、行頭の `> ` を残す。
   - ポインタがブロックの中で動くあいだは同じボタンを使い続け、押した後の ✓ を消さない。
 - 文字数（改行を除く書記素の数）を右下に「1,234 characters」の形で表示する。
-- フッターはノートの上に重ね、ノートはパネルの下端まで続く。ノートを隠すのはフッターの文字（文字数とメッセージ）の後ろだけで、その手前 12 px でノートを薄く消す。フッターの何もない部分には、ノートがそのまま見える。ノートの末尾には余白があり、最後の行はフッターより上までスクロールできる。カーソルのある行もフッターに重ならない位置に保つ。検索パネルはフッターの上に置く。
+- フッターはノートの上に重ね、ノートはパネルの下端まで続く。ノートを隠すのはフッターの文字（文字数とメッセージ）の後ろだけで、その手前 12 px でノートを薄く消す。フッターの何もない部分には、ノートがそのまま見える。ノートの末尾には余白があり、最後の行はフッターより上までスクロールできる。カーソルのある行もフッターに重ならない位置に保つ。
 - ノートごとに `EditorState` を保持し、アプリ起動中はノートを切り替えても Undo 履歴とカーソル位置が残るようにする。外部の変更で本文が変わったノートは、新しい状態で開き直す。
 - 設定で空白の表示をオンにすると、`highlightWhitespace()` で半角空白を点（VS Code と同じく、各空白の中央に小さく）、タブを矢印で示し、全角空白（U+3000）を枠で囲む。3 つとも同じ薄い色で描く。色は VS Code の空白の色の不透明度を 10 ポイント上げたもの。
 - Tab キーはタブ文字を入れず、行頭に半角空白を足す（`indentWithTab`）。足す数（`indentUnit`）は設定で 2 か 4 を選ぶ。⇧Tab は同じ数だけ減らす。
@@ -257,7 +259,7 @@ Undo・Redo はメニューに入れず、エディタでは第 1 段でも扱�
 
 ### 5.8 設定
 
-設定は `UserDefaults` に保存し、専用の設定画面（SwiftUI）で編集する。⌘, かメニューバーアイコンの「設定…」で開く。設定画面は上部の切り替え（segmented control）で「General」と「Shortcuts」に分ける。切り替えのどこを押しても、選ばれていない方へ切り替わる。画面の高さは高い方のタブに合わせ、切り替えでは変わらない。
+設定は `UserDefaults` に保存し、専用の設定画面（SwiftUI）で編集する。⌘, かメニューバーアイコンの「Settings…」で開く。設定画面は上部の切り替え（segmented control）で「General」と「Shortcuts」に分ける。切り替えのどこを押しても、選ばれていない方へ切り替わる。画面の高さは高い方のタブに合わせ、切り替えでは変わらない。
 
 | 項目 | キー | 既定値 |
 |---|---|---|
@@ -608,14 +610,14 @@ notepanel/
 │   ├── Notepanel/          # App.swift, PanelController.swift, NotePanel.swift, SwitcherWindow.swift,
 │   │                       # TitleBar.swift, TitleBarViews.swift, Backdrop.swift, PanelPlacement.swift,
 │   │                       # HotKeys.swift, EditorBridge.swift, Prefs.swift, Settings.swift,
-│   │                       # ShortcutRecorder.swift, KeysWindow.swift
+│   │                       # ShortcutRecorder.swift, KeysWindow.swift, WelcomeNote.swift
 │   ├── NotepanelCore/      # NoteStore.swift, Logic.swift
 │   └── NotepanelChecks/    # main.swift（swift run NotepanelChecks）
 ├── web/                    # index.html, style.css, editor.js, katex/, THIRD_PARTY_LICENSES.txt（後の 3 つは生成物）
 ├── editor/                 # package.json, build.mjs, src/（main.js ほか）, test/, smoke/
 ├── icon/                   # AppIcon.svg, AppIcon.icns（後者は生成物）
 ├── scripts/bundle.sh
-└── docs/design.ja.md
+└── docs/                   # design.md, history.md, switcher.md, releasing.md（日本語版は *.ja.md）, img/
 ```
 
 ## 11. 決定事項
