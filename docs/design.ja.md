@@ -601,7 +601,7 @@ v0.1 の区分（必須・推奨・任意）と、確定した採否を示す。
 - `NotepanelCore`（表示名、命名、名前の検証、保存・衝突・名前変更、履歴、⌃⌘M で置く位置と戻すかの判定、ショートカットの修飾キー、ピン留めの一覧）は、アサーションで確かめる実行ファイル `NotepanelChecks` で確かめる（`swift run NotepanelChecks`）。XCTest は Xcode にしか含まれず、Command Line Tools だけでは使えないため。
 - エディタの純粋関数（あいまい一致と並べ替え、URL の抽出、数式の範囲、上への行挿入、書式記号の付け外し、リンクの挿入、タスクの切り替え、文字数）は Node の `node --test` で確かめる。physics のマクロも、KaTeX で組んだ結果を同じテストで確かめる。
 - CI は、`NotepanelChecks`、ユニバーサルビルド、`npm test`、`npm run smoke` を実行し、`web/` の生成物が `npm run build` で作り直したものと一致するかを確かめる。
-- R1〜R6 と IME は実機で確かめる。実機での利用で問題が出なかったため、v0.4 で README の確認手順と、確認用の切り替え（`activateOnShow`）を外した。R7〜R12 は、アプリをアクティブにする変更（§5.1）で加えた項目で、実機で確かめて問題は出なかった。R13 と R14 は、実機ではまだ確かめていない。
+- R1〜R6 と IME は実機で確かめる。実機での利用で問題が出なかったため、v0.4 で README の確認手順と、確認用の切り替え（`activateOnShow`）を外した。R7〜R12 は、アプリをアクティブにする変更（§5.1）で加えた項目で、実機で確かめて問題は出なかった。
 
 ビルド：Xcode プロジェクトは作らない。SwiftPM と `scripts/bundle.sh`（.app の生成と ad-hoc 署名）を使い、Command Line Tools だけでビルドできるようにする。そのため、Xcode にしか実装（マクロのプラグイン）が含まれない SwiftUI のマクロ（macOS 27 SDK の `@State` など）は使わず、状態は `@Observable` のモデルに持たせる。`scripts/bundle.sh` は `swift build --build-system native` でビルドする。Swift 6.4 から既定になった Swift Build は、Command Line Tools でリンクすると実行ファイルの SDK の版数に最低対応 OS（14.0）を記録する。macOS はこの版数が 26 未満のアプリを macOS 26 より前のデザインで表示するため、リリース版と見た目が変わる。CI とリリースは GitHub の `xcode-27` ランナーでビルドし、手元と同じ macOS 27 SDK を使う。AppKit は SDK の版数によって動きを変えるため、手元で確かめた見た目のまま配布できる。エディタは `editor/` で `npm run build`（`editor/build.mjs`）を実行し、`web/editor.js` を出力する。同時に、KaTeX のスクリプト、スタイル、woff2 のフォントを `web/katex/` に写す。KaTeX のスタイルは各フォントを woff2・woff・ttf の順に挙げており、WKWebView は最初の woff2 を使うので、ほかの 2 つは写さない。さらに、`web/editor.js` に同梱したパッケージと KaTeX のライセンスを `web/THIRD_PARTY_LICENSES.txt` に書き出す。MIT ライセンスは、配布するコピーに著作権表示と許諾表示を含めるよう求めるからである。これらの生成物はリポジトリに含めるので、エディタを変更しない限り Node は不要。アプリのアイコンは `icon/AppIcon.icns` を `Contents/Resources` に置き、Info.plist の `CFBundleIconFile` で指す。macOS 26 の .icon 形式は、Xcode の actool で Assets.car に変換する必要があるので使わない。アイコンは Apple の格子（1024 px の中央に 824 px の角丸の正方形）に合わせ、角丸の正方形の内側を不透明にする。内側が透けると、macOS 26 はアイコンを縮めて灰色の台に載せるため。
 
@@ -624,7 +624,7 @@ notepanel/
 
 ## 11. 決定事項
 
-1. 保存先：tinycast とは共有しない。既定は `~/Library/Application Support/notepanel/Notes` で、設定画面でデータフォルダ（`Notes` の親）を変更できる。履歴の決定事項は `docs/history.ja.md` §10 にある。
+1. 保存先：既定は `~/Library/Application Support/notepanel/Notes` で、設定画面でデータフォルダ（`Notes` の親）を変更できる。履歴の決定事項は `docs/history.ja.md` §10 にある。
 2. 既定のホットキー：⌃⌘N（表示・非表示）。
 3. アプリ名：notepanel。
 4. ⌘+ / ⌘− は、ノートの文字サイズの設定をコマンドで変えるもの（同じ設定値を変える）。

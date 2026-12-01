@@ -1090,7 +1090,7 @@ Tests:
 - R1 to R6 and the IME are checked on a Mac. Use on a Mac showed no problem, so v0.4 removed the
   steps for checking from the README, and the switch for checking (`activateOnShow`). R7 to R12 were
   added with the change that makes the app active (§5.1); they were checked on a Mac and showed no
-  problem. R13 and R14 haven't been checked on a Mac yet.
+  problem.
 
 Build: there is no Xcode project. SwiftPM and `scripts/bundle.sh` (which makes the .app and signs it
 ad hoc) are used, so that the app can be built with the Command Line Tools alone. For this reason,
@@ -1134,9 +1134,9 @@ notepanel/
 
 ## 11. Decisions
 
-1. Where notes are kept: not shared with tinycast. The default is
-   `~/Library/Application Support/notepanel/Notes`, and the data folder (the parent of `Notes`) can
-   be changed in Settings. `docs/history.md` §10 has the decisions about the history.
+1. Where notes are kept: the default is `~/Library/Application Support/notepanel/Notes`, and the
+   data folder (the parent of `Notes`) can be changed in Settings. `docs/history.md` §10 has the
+   decisions about the history.
 2. The default hot key: ⌃⌘N (show and hide).
 3. The app's name: notepanel.
 4. ⌘+ / ⌘− change the setting for the note's text size by a command (they change the same value as
