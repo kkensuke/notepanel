@@ -266,9 +266,9 @@ Editing:
 | `editor/` | The editor page (CodeMirror 6), built into `web/editor.js` |
 | `web/` | The page the panel shows in a web view |
 | `icon/` | The app icon: `AppIcon.svg` and the `AppIcon.icns` made from it |
-| `docs/design.md` | The design and the feature list (in Japanese) |
-| `docs/history.md` | The design of note history (in Japanese) |
-| `docs/switcher.md` | The design of the switcher (in Japanese) |
+| `docs/design.md` | The design and the feature list |
+| `docs/history.md` | The design of note history |
+| `docs/switcher.md` | The design of the switcher |
 | `docs/releasing.md` | How to publish a release |
 
 Node is needed only to change the editor page. `web/editor.js`, `web/katex` (KaTeX, which the page
