@@ -1,117 +1,142 @@
-# notepanel 切替画面 設計書
+# notepanel: design of the switcher
 
-- 状態：試作。ページの動作はヘッドレスの Chrome で確かめた。Swift 側は CI でビルドしただけで、実機では動かしていない（§9）。
-- 作成：2026-11-22
-- 対象のコード：`kkensuke/notepanel` の `32ed19a` からの変更
-- 関連：`docs/design.md` の §5.1（呼び出し）、§5.4（切替画面）、§5.9（ブリッジのメッセージ）、§6（ショートカット一覧）
+English | [日本語](switcher.ja.md)
 
-## 1. 目的と範囲
+- Status: implemented. The page's behavior is checked by automated tests in headless Chrome. §9
+  lists what to check on a Mac.
+- Written: 2026-11-22
+- Code: the changes from `32ed19a` in `kkensuke/notepanel`
+- Related: §5.1 (Showing and hiding), §5.4 (The switcher), §5.9 (Bridge messages) and §6 (Keys) of
+  `docs/design.md`
 
-切替画面（ノートを探して開く画面）を、ノートに重ねず、パネルの外側の左に、別のウインドウとして出す。一覧で行を選ぶと、その行のノートを横のパネルに表示する。ノートの中の検索も切替画面で行い、エディタの検索パネルはなくす。
+## 1. Purpose and scope
 
-設計では、次の 4 点を方針とした。
+The switcher, the view for finding and opening notes, comes up in a window of its own, outside the
+panel at its left, instead of over the note. Selecting a row in its list shows that row's note in
+the panel beside it. Finding in a note is also done in the switcher, and the editor's search panel
+is removed.
 
-- 何を呼び出したときに、どこにフォーカスがあるかを単純に決める。ノートを切り替えるときは一覧に、検索するときは検索欄に置く。
-- コードの変更を小さくする。
-- 説明がないと使えない機能を加えない。
-- 行の高さと余白をそろえ、見た目を整える。
+The design follows four principles:
 
-対象は、切替画面の呼び出しから、選んだノートを表示して切替画面を閉じるまでである。⌘Y で開く以前の版の画面は対象外とする。
+- Where the focus goes is decided simply for each way of opening the switcher: in the list to switch
+  notes, in the search field to search.
+- The code changes little.
+- No feature is added that can't be used without an explanation.
+- Rows share their heights and margins, for a tidy look.
 
-## 2. 現行からの変更
+This document covers the switcher from opening it to showing the chosen note and closing it. The
+history view, which ⌘Y opens, is out of scope.
 
-現行からの主な変更を表 1 に示す。用語の意味は §3 で定める。
+## 2. Changes from the previous design
 
-表1：現行からの主な変更
+Table 1 lists the main changes from the previous design. §3 defines the terms.
 
-| 項目 | 現行 | 本設計 |
+Table 1: Main changes from the previous design
+
+| Item | Previous design | This design |
 |---|---|---|
-| 画面の位置 | パネル全体を覆う | パネルの外側の左に、別のウインドウとして出す。パネルとタイトルバーは変えない |
-| 選択中の行のノート | 一覧の下のプレビューに表示する | 横のノートに表示する。プレビューと境界バーはない |
-| フォーカス | 常に検索欄に置く | ⌘P で開くと一覧に、⌘F で開くと検索欄に置く。両者の間は Tab で移る |
-| ⌘F | エディタの検索パネルを開く | 切替画面を開き、検索欄にフォーカスを置く |
-| ノートの中の検索 | エディタの検索パネルで行う。置換もできる | 切替画面で行う。開いているノートの一致に印を付ける。置換はない |
-| 検索中の並び順 | ノート名で一致したノートを先に並べる | 起点のノートを先頭に置く。残りは現行と同じ順に並べる |
-| 開いた直後に選ぶ行 | 先頭の行 | 開いているノートの行 |
-| 検索欄の ↩ | 選択中の行を開く | 一覧の先頭の行へフォーカスを移す |
-| 検索欄の ↑↓ | 行を選ぶ。先頭の行の ↑ だけが検索履歴をさかのぼる | 検索履歴を前後にたどる |
-| ピン留めの並べ替え | 行の左のつまみをドラッグする | キー表示（⌘1 など）をドラッグする。つまみはない |
-| 一覧の余白 | 一覧の左右と上に余白を置く | 置かない。行は切替画面の端から端まで届く |
+| Where the switcher shows | It covers the whole panel | In a window of its own, outside the panel at its left. The panel and the title bar don't change |
+| The selected row's note | Shown in a preview under the list | Shown in the note beside the list. There is no preview and no divider bar |
+| Focus | Always in the search field | In the list when opened with ⌘P, and in the search field when opened with ⌘F. Tab goes between the two |
+| ⌘F | Opens the editor's search panel | Opens the switcher with the focus in the search field |
+| Finding in a note | Done in the editor's search panel, which can also replace | Done in the switcher, which marks the matches in the open note. There is no replace |
+| Order while searching | Notes whose name matches come first | The starting note comes first. The rest keep the order of the previous design |
+| Row selected on opening | The first row | The open note's row |
+| ↩ in the search field | Opens the selected row | Moves the focus to the first row of the list |
+| ↑↓ in the search field | Select rows. Only ↑ on the first row goes back in the search history | Go back and forward in the search history |
+| Reordering pinned notes | Drag the handle at a row's left | Drag the key label (⌘1 and so on). There is no handle |
+| Margins of the list | Margins at the list's left, right and top | None. Rows run from edge to edge of the switcher |
 
-検索の処理（検索語の分割、同一視する文字、一致の判定）と、検索結果を見出しと一致行で表示する形は、現行から変えない。
+The search itself (splitting the text into search terms, the characters treated as the same, how a
+match is decided) and the form of the results, headings over match rows, are unchanged from the
+previous design.
 
-## 3. 用語
+## 3. Terms
 
-本書で使う用語を表 2 に示す。
+Table 2 lists the terms this document uses.
 
-表2：本書で使う用語
+Table 2: Terms used in this document
 
-| 用語 | 意味 |
+| Term | Meaning |
 |---|---|
-| 切替画面 | ノートを探して開く画面。メニューでは「Search Notes」と表示する |
-| 検索欄 | 切替画面の最上部にある入力欄 |
-| 検索語 | 検索欄の入力を空白で区切った、1 つ 1 つの文字列 |
-| 検索履歴 | 前に検索した入力の記録 |
-| 一覧 | 検索欄の下に並ぶ、行の集まり |
-| 行 | 一覧のうち、↑↓ で選べる 1 項目。ノート行と一致行の 2 種類がある |
-| ノート行 | 1 つのノートを表す行 |
-| 一致行 | 本文の検索語の一致 1 つを、その一致がある本文の 1 行で表す行 |
-| 見出し | 検索中に、一致行の上に置くノート名 |
-| 選択中の行 | 一覧で選んでいる行 |
-| 起点のノート | 切替画面を開いたときに開いていたノート |
-| 印 | ノートの本文で、検索語に一致した箇所に敷く黄色 |
-| 切替画面のウインドウ | 切替画面を出す、パネルの左のウインドウ |
-| ノートのページ | パネルの Web ビューに読み込む `web/index.html`。ノートと、以前の版の画面を表示する |
-| 切替画面のページ | 切替画面のウインドウの Web ビューに読み込む、同じ `web/index.html`。Swift に切替画面のページだと告げられ、切替画面だけを表示する |
-| 現行 | この設計を入れる前の実装。切替画面がパネル全体を覆い、一覧の下にプレビューを置く |
+| Switcher | The view for finding and opening notes. The menu calls it "Search Notes" |
+| Search field | The input at the top of the switcher |
+| Search term | Each of the strings that whitespace splits the search field's text into |
+| Search history | The record of earlier searches |
+| List | The rows under the search field |
+| Row | One item of the list that ↑↓ can select. There are two kinds: note rows and match rows |
+| Note row | A row that stands for one note |
+| Match row | A row that stands for one match of a search term in a note's text, shown as the line of the text that the match is on |
+| Heading | A note's name, placed over its match rows while searching |
+| Selected row | The row that is selected in the list |
+| Starting note | The note that was open when the switcher opened |
+| Mark | The yellow laid under the places in a note's text that match a search term |
+| Switcher's window | The window at the panel's left that shows the switcher |
+| Note's page | `web/index.html` as loaded in the panel's web view. It shows the note and the history view |
+| Switcher's page | The same `web/index.html`, loaded in the web view of the switcher's window. Swift tells it that it is the switcher's page, and it shows only the switcher |
+| Previous design | The implementation before this design: the switcher covers the whole panel, with a preview under the list |
 
-## 4. 仕様
+## 4. Specification
 
-### 4.1 呼び出しと閉じ方
+### 4.1 Opening and closing
 
-切替画面を開く操作は、表 3 の 4 つである。⌘P と ⌘F は、押すたびに開閉を切り替える。ただし、フォーカスがそのキーの置く場所になければ、閉じずにフォーカスをそこへ移す。
+Four actions open the switcher (Table 3). ⌘P and ⌘F toggle it with each press. If the focus isn't
+where the key puts it, though, the key moves the focus there instead of closing the switcher.
 
-表3：切替画面を開く操作
+Table 3: Actions that open the switcher
 
-| 操作 | 切替画面が閉じているとき | 切替画面が開いているとき |
+| Action | While the switcher is closed | While the switcher is open |
 |---|---|---|
-| ⌘P（パネル内） | 開いて、一覧にフォーカスを置く | フォーカスが一覧にあれば閉じる。なければ、一覧にフォーカスを移す |
-| ⌘F（パネル内） | 開いて、検索欄にフォーカスを置く | フォーカスが検索欄にあれば閉じる。なければ、検索欄にフォーカスを移し、入力を全選択する |
-| タイトルバーの一覧ボタン | 開いて、一覧にフォーカスを置く | フォーカスの位置にかかわらず閉じる |
-| メニューの「Search Notes」と、Search notes のホットキー | パネルを表示して開き、検索欄にフォーカスを置く | 閉じずに、検索欄にフォーカスを移し、入力を全選択する |
+| ⌘P (in the panel) | Opens it with the focus in the list | Closes it if the focus is in the list. Otherwise moves the focus to the list |
+| ⌘F (in the panel) | Opens it with the focus in the search field | Closes it if the focus is in the search field. Otherwise moves the focus to the search field and selects all its text |
+| The list button in the title bar | Opens it with the focus in the list | Closes it wherever the focus is |
+| "Search Notes" in the menu, and the Search notes hot key | Shows the panel and opens the switcher with the focus in the search field | Doesn't close it: moves the focus to the search field and selects all its text |
 
-開いた直後は、検索欄を空にし、開いているノートの行を選ぶ。⌘P で開いたときは、そのまま ↑↓ でノートを移れる。切替画面を使うのは、検索するときよりも、別のノートを開くときのほうが多いためである。
+Just opened, the switcher has an empty search field and the open note's row selected. Opened with
+⌘P, it lets ↑↓ go from note to note at once, because the switcher is used more often to open another
+note than to search.
 
-ノートで文字列を選択してから ⌘F を押すと、その文字列で検索する。動作は、その文字列を検索欄に入力して ↩ を押したとき（§4.6）と同じにする。検索欄にその文字列が入り、フォーカスは一覧の先頭の行に移る。次の場合は、選択を使わずに、表 3 のとおりに動く。
+With text selected in the note, ⌘F searches for that text. It works as typing the text in the search
+field and pressing ↩ does (§4.6): the text goes into the search field, and the focus moves to the
+first row of the list. In the following cases the selection isn't used, and ⌘F works as in Table 3.
 
-- 選択が複数の行にまたがる。
-- 選択が空白だけである。
-- 選択が、切替画面の検索が残したものである（§4.6）。検索を終えた直後の ⌘F を、新しい検索として始められるようにするためである。
-- フォーカスがノートにない。
+- The selection spans more than one line.
+- The selection is only whitespace.
+- The selection is one that the switcher's search left (§4.6). This lets ⌘F start a new search right
+  after one has ended.
+- The focus isn't in the note.
 
-切替画面を閉じる操作は、次のとおりである。閉じると、フォーカスをノートに戻す。表示しているノートは、閉じた後もそのまま開いている。
+The following close the switcher. Closing it returns the focus to the note, and the note in sight
+stays open.
 
-- 表 3 の操作で閉じる。
-- 切替画面で Esc を押す。ホットキーかメニューの「Search Notes」で、隠れていたパネルを出して切替画面を開いた場合は、Esc の 1 回で切替画面を閉じ、パネルも隠す。
-- 切替画面を開いたままノートにフォーカスを移し、ノートで Esc を押す。
-- 一覧で ↩ を押すか、行をダブルクリックする（§4.6）。
-- 切替画面の外の操作でノートを開く（⌘N、⌘1〜⌘9）。
+- An action of Table 3.
+- Esc in the switcher. If the hot key or "Search Notes" in the menu brought up a hidden panel to
+  open the switcher, one Esc closes the switcher and hides the panel too.
+- Esc in the note, after the focus has moved to the note with the switcher still open.
+- ↩ in the list, or a double-click on a row (§4.6).
+- Opening a note from outside the switcher (⌘N, ⌘1 to ⌘9).
 
-フッターにメッセージが出ても、切替画面は閉じない。切替画面はフッターを隠さないためである。
+A message in the footer doesn't close the switcher, because the switcher doesn't cover the footer.
 
-切替画面は、パネルのほかの機能と同時に使える。どれも、切替画面がパネルの外の別のウインドウにあるので、互いに重ならない。
+The switcher can be used together with the panel's other features. The switcher is in a window of
+its own outside the panel, so none of them overlaps it.
 
-- **以前の版の画面（⌘Y）。** 切替画面を開いても、以前の版の画面は閉じない。切替画面を開いたまま ⌘Y を押すと、パネルにフォーカスを移して以前の版の画面を開く。一覧で別のノートを表示すると、以前の版の画面は閉じる。別のノートを開くほかの操作と同じである。
-- **⌃Tab と ⌃⇧Tab。** 切替画面を開いたまま、前後のノートへ移れる。開いたノートは一覧でも選ぶ（§4.6）。
-- **⌃⌘M。** 切替画面を開いたまま、パネルを既定の位置と大きさに移せる。切替画面はパネルに付いて動く。
+- **The history view (⌘Y).** Opening the switcher doesn't close the history view. ⌘Y with the
+  switcher open moves the focus to the panel and opens the history view. Showing another note from
+  the list closes the history view, as any other way of opening another note does.
+- **⌃Tab and ⌃⇧Tab.** They go to the next and the previous note with the switcher open. The note
+  they open is selected in the list too (§4.6).
+- **⌃⌘M.** It moves the panel to its default place and size with the switcher open. The switcher
+  moves with the panel.
 
-### 4.2 画面の構成
+### 4.2 Layout
 
-切替画面は、パネルの外側の左に、別のウインドウとして出す。上から順に、検索欄と一覧で構成する。検索中の構成を図 1 に示す。
+The switcher comes up in a window of its own, outside the panel at its left. From the top, it has
+the search field and the list. Figure 1 shows it during a search.
 
 ```
                        ┌───────────────────────────────────┐
-                       │ o o [=]    Weekly plan    [+] [/] │  タイトルバー
+                       │ o o [=]    Weekly plan    [+] [/] │  title bar
 ┌──────────────────────┼───────────────────────────────────┤
 │ Q api        6 notes │ # Weekly plan                     │
 ├──────────────────────┤                                   │
@@ -123,377 +148,524 @@
 └──────────────────────┴───────────────────────────────────┘
 ```
 
-図1：検索中の切替画面。左が切替画面のウインドウ（検索欄と一覧）、右がパネル（タイトルバーとノート）。タイトルバーの左端の `[=]` が一覧ボタンである
+Figure 1: The switcher during a search. At the left is the switcher's window (the search field and
+the list), and at the right the panel (the title bar and the note). `[=]` at the left end of the
+title bar is the list button
 
-切替画面のウインドウは、次のように出す。
+The switcher's window is shown as follows.
 
-- パネルの左に、すき間なく付けて出す。上端はタイトルバーの下にそろえる。高さは、検索欄の下にノート行がちょうど 10 行見える高さまでとし、パネルのほうが低ければ、パネルの下端までとする。パネルとタイトルバーは、位置も大きさも変えない。そのため、一覧ボタンは開いても閉じても同じ位置にあり、同じ位置を押せば開閉できる。
-- パネルの子ウインドウにする。パネルを動かすと一緒に動き、パネルの大きさを変えると高さが追従する。パネルを隠すと一緒に隠れ、パネルを出すと一緒に出る。
-- 切替画面にフォーカスがあるときも、Rectangle などのウインドウ管理ツールには、切替画面のウインドウではなくパネルを動かさせる（`docs/design.md` §5.2）。
-- 背景は、パネルと同じガラスとスクリムにする。設定の背景の不透明度にも従う。
-- 角は、行の角の半径（6 px）に縁の 1 px を足した 7 px で丸める。こうすると、選択中の行の枠が、下の角で欠けない。
-- 影は付けない。切替画面のウインドウがキーウインドウになると、影が角の丸みに沿わず、ウインドウの四角い枠に沿って付くためである。
-- 幅は、既定を 220 pt、最小を 140 pt とする。切替画面の左端をドラッグすると、幅が変わる。ディスプレイの左端より外へは広げない。幅は、閉じたときに保存する。
-- ディスプレイの左端までの距離が切替画面の幅より短いときは、開いている間、足りない分だけパネルを右へ動かす。閉じるときに、パネルがその位置のままなら、元の位置へ戻す。
+- It sits flush against the panel's left edge, with its top at the bottom of the title bar. It is at
+  most tall enough to show exactly ten note rows under the search field, and where the panel is
+  shorter it ends at the panel's bottom. The panel and the title bar keep their place and size. So
+  the list button is at the same place whether the switcher is open or closed, and clicking that
+  place opens and closes it.
+- It is a child window of the panel. It moves with the panel, and its height follows when the panel
+  changes size. It hides with the panel and comes back with it.
+- Also while the switcher has the focus, window managers such as Rectangle are made to move the
+  panel, not the switcher's window (`docs/design.md` §5.2).
+- Its background is the same glass and scrim as the panel's, and follows the background opacity set
+  in Settings.
+- Its corners are rounded by 7 px: a row's corner radius (6 px) plus the 1 px edge. This way the
+  selected row's frame isn't cut off at a bottom corner.
+- It has no shadow, because once the switcher's window becomes the key window, the shadow follows
+  the window's square frame instead of its round corners.
+- Its width is 220 pt by default and at least 140 pt. Dragging the switcher's left edge changes it,
+  no further than the display's left edge. The width is saved when the switcher closes.
+- Where the distance to the display's left edge is less than the switcher's width, the panel moves
+  right by the difference while the switcher is open. When the switcher closes, the panel moves back
+  if it is still where it was put.
 
-切替画面は、次のように作る。
+The switcher itself is built as follows.
 
-- 検索欄は、入力欄に枠を付けず、左に虫眼鏡のアイコン、右端に件数表示を置く。検索欄と一覧の間には、細い罫線を引く。
-- 一覧は検索欄の下に置き、切替画面の下端まで使う。行が収まらないときは、一覧だけをスクロールする。
-- 行は、切替画面の左端から右端まで届く。一覧の左右、上、下に余白を置かない。
-- 一覧にフォーカスがあるときは、選択中の行にアクセント色の枠（太さ 1.5 px）を付ける。フォーカスがどこにあるかを示すためである。
-- 切替画面の縁には、細い線を引く。
+- The search field has no border around its input, a magnifying glass icon at its left, and the
+  count at its right end. A thin rule separates the search field from the list.
+- The list is under the search field and runs to the bottom of the switcher. When the rows don't
+  fit, only the list scrolls.
+- Rows run from the switcher's left edge to its right edge. The list has no margin at its left,
+  right, top or bottom.
+- While the list has the focus, the selected row has a frame in the accent color (1.5 px thick),
+  which shows where the focus is.
+- A thin line runs around the switcher's edge.
 
-各部の寸法を表 4 に示す。px の値は、表示の文字サイズが既定の 15 px の場合である。
+Table 4 gives the dimensions. The values in px are for the default interface text size of 15 px.
 
-表4：各部の寸法（表示の文字サイズが 15 px の場合）
+Table 4: Dimensions (for an interface text size of 15 px)
 
-| 部分 | 寸法 | 決め方 |
+| Part | Size | How it is set |
 |---|---|---|
-| 切替画面の幅 | 220 pt | 既定。切替画面の左端のドラッグで変えられる。最小は 140 pt |
-| 切替画面の角の半径 | 7 px | 行の角の半径に、縁の 1 px を足す |
-| 切替画面の高さ | 最大で、検索欄 + 300 px + 2 px | ノート行 10 行と、上下の縁。パネルのほうが低ければパネルに合わせる |
-| ノート行の高さ（検索欄が空のとき） | 30 px | 表示の文字サイズの 2 倍 |
-| 見出しと一致行の高さ | 26 px | 表示の文字サイズの 2 倍から 4 px を引く |
-| 一致行の文字サイズ | 約 13 px | 表示の文字サイズの 0.87 倍 |
-| 件数表示の文字サイズ | 12 px | 表示の文字サイズの 0.8 倍 |
-| 行の左右の内側の余白 | 8 px | 固定。検索欄のアイコンと、ノート名の左位置をそろえる |
-| 行の角の半径 | 6 px | 固定 |
+| Width of the switcher | 220 pt | The default. Dragging the switcher's left edge changes it. At least 140 pt |
+| Corner radius of the switcher | 7 px | A row's corner radius plus the 1 px edge |
+| Height of the switcher | At most the search field + 300 px + 2 px | Ten note rows, and the edge above and below. The panel's height where the panel is shorter |
+| Height of a note row (with the search field empty) | 30 px | Twice the interface text size |
+| Height of a heading and of a match row | 26 px | Twice the interface text size, less 4 px |
+| Text size of a match row | About 13 px | 0.87 times the interface text size |
+| Text size of the count | 12 px | 0.8 times the interface text size |
+| Padding at a row's left and right | 8 px | Fixed. It lines up the search field's icon with the left of the note names |
+| Corner radius of a row | 6 px | Fixed |
 
-行の高さは整数の px にする。端数があると、↑↓ で選択を動かしたときに行の位置がわずかにずれるためである。
+Row heights are whole numbers of px. With a fraction, the rows would shift slightly as ↑↓ move the
+selection.
 
-### 4.3 検索欄が空のときの一覧
+### 4.3 The list with the search field empty
 
-検索欄が空のときは、すべてのノートをノート行として並べる。
+With the search field empty, the list has every note as a note row.
 
-- 順序は、ピン留めしたノート（利用者が決めた順）、その他のノート（更新の新しい順）とする。
-- ノート行には、左から順に、ノート名、⌘ と数字のキー表示、ピン留めのボタン、ゴミ箱のボタンを置く。2 つのボタンは、ポインタの位置にかかわらず常に表示する。
-- キー表示は、1〜9 番目のピン留めに付ける。キー表示をドラッグすると、ピン留めしたノートを並べ替えられる。並べ替え専用のつまみを置かないのは、その幅をノート名に使うためである。
-- 並べるノート行は 200 件までとする。
-- 検索欄の右端に、一覧に並んでいるノートの数を「12 notes」の形で表示する。
+- Pinned notes come first, in the order the user gave them, then the other notes, most recently
+  changed first.
+- A note row has, from the left, the note's name, the key label (⌘ and a number), the pin button and
+  the trash button. The two buttons always show, wherever the pointer is.
+- The first to ninth pinned notes have a key label. Dragging the key label reorders the pinned
+  notes. There is no handle just for reordering, so that its width goes to the note's name.
+- At most 200 note rows are listed.
+- The right end of the search field shows the number of notes in the list, as "12 notes".
 
-### 4.4 検索
+### 4.4 Search
 
-検索では、検索欄の入力を検索語に分け、すべての検索語を持つノートを探す。入力が変わるたびに結果を作り直し、一覧の先頭の行を選ぶ。開いているノートが結果にあれば、その本文の一致に印を付ける（§4.6）。
+A search splits the search field's text into search terms and finds the notes that have every term.
+Each time the text changes, the results are made again and the first row of the list is selected. If
+the open note is among the results, the matches in its text are marked (§4.6).
 
-検索欄の入力を空白で区切り、それぞれを検索語とする。日本語入力で入る全角の空白でも区切る。検索語、ノート名、本文のいずれでも、次の文字を同じものとして扱う。
+The search field's text is split at whitespace, and each piece is a search term. The full-width
+space that a Japanese input method types splits it too. In search terms, note names and text alike,
+the following are treated as the same.
 
-- 大文字と小文字
-- 全角と半角の英数字・記号（「ＡＰＩ」と「api」）
-- 全角と半角の空白
+- Upper and lower case
+- Full-width and half-width letters, digits and signs ("ＡＰＩ" and "api")
+- Full-width and half-width spaces
 
-この扱いで 1 文字が 2 文字になることはない。そのため、見つけた位置は、そのまま元の本文の位置として使える。
+This never turns one character into two, so a position found is the same position in the original
+text.
 
-ノート名と本文では、一致の判定が異なる。
+Names and text are matched differently.
 
-- ノート名は、あいまい一致で判定する。検索語がノート名に連続して含まれていれば、その箇所を一致とする。連続する箇所が複数あれば、語頭にあるものを優先する。連続して含まれていなくても、検索語の文字が順に含まれていれば一致とする。
-- 本文は、部分一致で判定する。検索語がそのまま含まれる箇所を、すべて一致とする。
+- A note's name is matched fuzzily. If the name contains the search term as a run, that run is the
+  match. Of several runs, one at the start of a word is preferred. Without a run, the name still
+  matches if it contains the term's characters in order.
+- Text is matched by substring. Every place that contains the search term as it is is a match.
 
-ノートは、すべての検索語がノート名か本文のどちらかに一致するときに、結果に入る。一致する場所は、検索語ごとに違ってよい。たとえば「会議 予算」は、ノート名に「会議」、本文に「予算」を持つノートに一致する。すべての検索語を求めるのは、検索語を足すほど結果を絞れるようにするためである。Obsidian の検索も、空白で区切った語をすべて含むファイルを返す（出典は末尾）。
+A note is a result when every search term matches in its name or in its text. Each term may match in
+a different place. For example, "meeting budget" matches a note with "meeting" in its name and
+"budget" in its text. Every term is required so that adding terms narrows the results. Obsidian's
+search also returns the files that contain every word separated by spaces (see Sources).
 
-結果のノートは、起点のノートを先頭に置く。1 つのノートの中を探すときに、そのノートの一致行が一覧の先頭に来るようにするためである。残りのノートは、ノート名で一致したものを先に並べる。順序の規則を表 5 に示す。順が決まらないノートどうしは、検索欄が空のときの順（§4.3）を保つ。
+Among the results, the starting note comes first, so that when finding in one note, that note's
+match rows are at the top of the list. Of the remaining notes, those matched by name come first.
+Table 5 gives the rules. Notes that the rules don't order keep the order they have with the search
+field empty (§4.3).
 
-表5：結果のノートの並び順
+Table 5: Order of the results
 
-| 順位 | 条件 | 同じ条件の中での順 |
+| Rank | Condition | Order within the same condition |
 |---|---|---|
-| 1 | 起点のノートである | 1 件だけである |
-| 2 | すべての検索語がノート名に一致する | ノート名の一致の点数の合計が高い順 |
-| 3 | 順位 1、2 以外 | ノート名に連続して含まれる検索語の数が多い順 |
+| 1 | It is the starting note | There is only one |
+| 2 | Every search term matches in its name | Higher total score of the matches in the name first |
+| 3 | Neither rank 1 nor rank 2 | More search terms that the name contains as a run first |
 
-ノートで文字列を選択して ⌘F を押したとき（§4.1）は、そのときに開いているノートを起点のノートにする。
+When ⌘F is pressed with text selected in the note (§4.1), the note open at that moment becomes the
+starting note.
 
-ノート名の一致の点数は、検索語の 1 文字ごとに次の点を足し、ノート名の文字数の 0.01 倍を引いた値とする。文字数を引くのは、同じ一致なら短いノート名を先に並べるためである。
+The score of a match in a name adds the following points for each character of the search term, and
+subtracts 0.01 times the number of characters in the name. The length is subtracted so that, for the
+same match, a shorter name comes first.
 
-- 直前の文字に続けて一致した文字は 5 点
-- 語頭で一致した文字は 3 点。語頭とは、ノート名の先頭か、空白・`-`・`_`・`.`・`/` の直後をいう
-- そのほかの文字は 1 点
+- 5 points for a character matched right after the one before it
+- 3 points for a character matched at the start of a word: at the start of the name, or right after
+  a space, `-`, `_`, `.` or `/`
+- 1 point for any other character
 
-一覧に出す量には、上限を置く。結果のノートは 200 件までとする。一覧の行が 500 行に達したら、その次のノートからは並べず、検索語を足して結果が減るまで表示しない。検索欄の右端の件数表示は、検索中は結果のノートの数を示す。
+There are limits on how much the list shows. At most 200 notes are results. Once the list reaches
+500 rows, the notes after that one aren't listed, and don't show until more search terms narrow the
+results. While searching, the count at the right end of the search field is the number of notes
+found.
 
-### 4.5 検索結果の表示
+### 4.5 How results are shown
 
-検索中の一覧は、結果のノートごとに、見出しと、その下の一致行で構成する。VS Code の検索結果と同じ形である（図 1）。
+While searching, the list has, for each note found, a heading and its match rows under it. This is
+the form of VS Code's search results (Figure 1).
 
-- 見出しには、ノート名の全体を表示する。幅に収まらないときだけ、末尾を省略する。
-- 一致行は、本文の一致ごとに 1 つ作る。本文の 1 行に一致が複数あれば、その行の一致行を一致の数だけ並べる（VS Code と同じ）。↑↓ で、同じ行の一致も 1 つずつたどれるようにするためである。
-- ただし、ほかの一致の中にある一致は、一致行にしない。検索語の一方が他方を含むとき（`foo o` の `o` など）や、同じ検索語を 2 回入力したときに、同じ文面の行が重ねて並ぶのを避けるためである。
-- 結果のノートの一致行は、ノートごとの件数を絞らずに、最初からすべて並べる。
-- ↑↓ で選べるのは一致行であり、一致行を持つノートの見出しは飛ばす。
+- A heading shows the note's whole name. Only when the name doesn't fit the width is it cut short at
+  the end.
+- There is one match row for each match in the text. A line of the text with several matches has as
+  many match rows (as in VS Code), so that ↑↓ go through the matches on one line one by one.
+- A match inside another match gets no match row, though. Otherwise, when one search term contains
+  another (such as the `o` of `foo o`) or the same term is typed twice, rows with the same text
+  would be listed over and over.
+- All of a note's match rows are listed from the start, with no limit per note.
+- ↑↓ select match rows, and skip the heading of a note that has match rows.
 
-一致行を持たないノートは、見出しそのものをノート行として選べるようにする。一致行を持たないのは、ノート名だけで一致して本文に検索語がない場合と、本文の一致がノート名と同じ内容の 1 行目にしかない場合である。
+For a note with no match rows, the heading itself can be selected, as a note row. A note has no
+match rows when it matched by name alone, with no search term in its text, or when the only matches
+in its text are in a first line that says the same as its name.
 
-本文の 1 行目がノート名と同じ文字列のとき、1 行目は一致行にしない。ノート名は 1 行目から付くので、見出しと同じ内容の行が続けて並ぶのを避けるためである。同じかどうかは、見出しの `#` など行頭の記号を除いて比べる。
+When the first line of the text is the same string as the note's name, the first line gets no match
+row. A note is named after its first line, and this keeps a row that says the same as the heading
+from following it. The two are compared without the markers at the start of the line, such as a
+heading's `#`.
 
-一致行には、本文のその行を 1 行で表示する。文面は次の手順で作る。
+A match row shows its line of the text on one line. Its text is made in these steps.
 
-1. 行頭のインデント、箇条書きと引用の記号、見出しの `#`、表の行頭の `|` を除く。
-2. その一致行の一致が幅 48 より後ろで終わるときは、行の途中から表示し、先頭に「…」を付ける。表示は、一致の 8 文字前から一致までの間にある最初の空白の直後から始める。空白がなければ、一致の 8 文字前から始める。
-3. 文面は 120 文字までとする。一覧の幅に収まらない分は、末尾を省略する。
+1. The line's indentation, its list and quote markers, a heading's `#` and the `|` a table row
+   starts with are left out.
+2. If the row's match ends past width 48, the text starts partway into the line, with "…" in front.
+   It starts right after the first whitespace between 8 characters before the match and the match.
+   If there is none, it starts 8 characters before the match.
+3. The text is at most 120 characters long. What doesn't fit the list's width is cut off at the end.
 
-手順 2 の幅は、半角の 1 文字を 1、日本語などの全角の 1 文字を 2 として数える。
+The width in step 2 counts a half-width character as 1 and a full-width character, such as a
+Japanese one, as 2.
 
-一致した文字は、本文色にして、太さ 2 px の黄色の下線を引く。太字にはしない。黄色は、ノートの印のうち、濃いほうと同じ色である。
+Matched characters are in the text color with a yellow underline 2 px thick. They aren't in bold.
+The yellow is the same as the darker of the two marks in the note.
 
-- 一致行では、その一致行の一致にだけ下線を引く。同じ行の一致行どうしを、どの一致の行か見分けられるようにするためである。
-- 見出しでは、ノート名に連続して含まれる検索語に下線を引く。
-- 文字が離れたあいまい一致の下線は、すべての検索語がノート名に一致したノートの見出しにだけ引く。本文で一致したノートの名前に、偶然順に並んだ文字へ下線が付くのを避けるためである。
+- In a match row, only that row's match is underlined. This tells the match rows of one line apart
+  by their match.
+- In a heading, the search terms that the name contains as a run are underlined.
+- A fuzzy match of scattered characters is underlined only in the heading of a note whose name
+  matched every search term. This keeps characters that happen to be in order from being underlined
+  in the name of a note that matched in its text.
 
-見た目は、次のように決める。
+The look is set as follows.
 
-- 見出しは、検索欄が空のときのノート名と同じ左位置、同じ文字サイズで表示する。
-- 一致行は、左に縦の罫線を引き、見出しより小さい文字と薄い色で表示する（表 4）。
-- 検索中は、キー表示、ピン留めのボタン、ゴミ箱のボタンを表示しない。ゴミ箱へ移す操作は、検索中も ⌘⌫ で行える。
-- 一致行を選んで一覧がスクロールするときは、一致行の上に 1 行分の余裕を残す。上へ移動したときに、そのノートの見出しが見えるようにするためである。
-- 結果のノートがないときは、一覧に「No notes match」と表示する。
+- A heading has the same left position and text size as a note's name has with the search field
+  empty.
+- A match row has a vertical rule at its left, and smaller text in a fainter color than a heading
+  (Table 4).
+- While searching, the key labels, the pin buttons and the trash buttons don't show. ⌘⌫ still moves
+  a note to the Trash while searching.
+- When selecting a match row scrolls the list, one row's height stays clear above the match row, so
+  that the note's heading is in sight when moving up.
+- With no results, the list says "No notes match".
 
-### 4.6 行の選択とノートの表示
+### 4.6 Selecting rows and showing notes
 
-検索欄と一覧は、それぞれがフォーカスを持つ。↑↓ では、両者の間を移らない。検索欄の ↑↓ を検索履歴（§4.7）に使うためである。両者の間は、Tab、⌘P、⌘F で移る。
+The search field and the list each take the focus. ↑↓ don't go from one to the other, because ↑↓ in
+the search field are for the search history (§4.7). Tab, ⌘P and ⌘F go between the two.
 
-一覧にフォーカスがあるときは、選択中の行のノートを、切替画面の横に表示する。
+While the list has the focus, the selected row's note shows beside the switcher.
 
-- ↑↓ で前後の行を選ぶと、その行のノートを表示する。
-- 行をクリックすると、一覧にフォーカスを移してその行を選び、ノートを表示する。見出しのクリックは、そのノートの最初の一致行のクリックと同じである。
-- ↩ を押すと、選択中の行のノートを開いたまま、切替画面を閉じる。行のダブルクリックも同じである。
+- ↑↓ select the row before or after, and show its note.
+- A click on a row moves the focus to the list, selects the row and shows its note. A click on a
+  heading is the same as a click on that note's first match row.
+- ↩ closes the switcher with the selected row's note left open. So does a double-click on a row.
 
-検索欄で ↩ を押すと、一覧の先頭の行へフォーカスを移し、その行のノートを表示する。続けて ↑↓ で、一致行を順にたどれる。起点のノートが結果にあれば、先頭の行は起点のノートの最初の一致行である（§4.4）。
+↩ in the search field moves the focus to the first row of the list and shows that row's note. ↑↓
+then go through the match rows in order. If the starting note is among the results, the first row is
+the starting note's first match row (§4.4).
 
-ノートの表示は、ノートを実際に開く操作である。タイトルバーのノート名も、そのノートに変わる。そのため、Esc で切替画面を閉じても、起点のノートには戻らない。プレビュー用の別の表示を持たないのは、開いているノートの状態を退避して戻す処理を、エディタに入れないためである。
+Showing a note really opens it. The note's name in the title bar changes to that note's too. So
+closing the switcher with Esc doesn't go back to the starting note. There is no separate display for
+a preview, so that the editor needs no code that puts the open note's state aside and brings it
+back.
 
-行の種類と、表示した後のノートの状態の対応を表 6 に示す。
+Table 6 shows the state of the note after it is shown, for each kind of row.
 
-表6：行の種類と、表示した後のノートの状態
+Table 6: Kinds of rows, and the state of the note once it is shown
 
-| 行の種類 | 選択とカーソル | 表示位置 | 印 |
+| Kind of row | Selection and cursor | Scroll position | Marks |
 |---|---|---|---|
-| 一致行 | その一致行の一致を選択する | 一致を画面の中央に置く | 本文のすべての一致に付ける |
-| ノート行（1 行目に本文の一致がある） | 1 行目の最初の一致を選択する | 一致を画面の中央に置く | 本文のすべての一致に付ける |
-| ノート行（本文に一致がない。検索欄が空の場合を含む） | カーソルを前回の位置のままにする | 前回の位置のままにする | 付けない |
+| Match row | The row's match is selected | The match is in the middle of the view | On every match in the text |
+| Note row (with a match in the first line of the text) | The first match in the first line is selected | The match is in the middle of the view | On every match in the text |
+| Note row (with no match in the text, including when the search field is empty) | The cursor stays where it last was | Stays where it last was | None |
 
-印については、次のように定める。
+Marks work as follows.
 
-- 印は 2 種類とする。一覧で選んだ一致には濃い黄色を、そのほかの一致には薄い黄色を敷く。
-- 検索欄に入力している間は、開いているノートの一致に、薄い黄色の印を付ける。入力が変わるたびに付け直す。切替画面が、1 つのノートの中の検索を兼ねるためである。
-- 印は、ノートのページが、開いているノートの今の本文を検索語で探して付ける。一覧を作った後にノートが書き換わっても、今の本文の一致に付く。
-- 印は、ノートを書き換えたとき、別のノートを表示したとき、切替画面を閉じたときに消す。
+- There are two kinds of mark: a dark yellow under the match selected in the list, and a pale yellow
+  under the other matches.
+- While text is typed in the search field, the matches in the open note get pale yellow marks, made
+  again each time the text changes. This is how the switcher also serves to find in one note.
+- The note's page makes the marks by searching the open note's text as it is now for the search
+  terms. Even if the note has changed since the list was made, the marks are on the matches in the
+  text as it is now.
+- The marks go when the note is edited, when another note is shown, and when the switcher closes.
 
-一致の選択は、切替画面を閉じた後も残す。そのまま入力すると、一致を置き換えられる。この選択は、次に ⌘F を押したときの検索語にはしない（§4.1）。
+The selection of a match stays after the switcher closes, so typing then replaces the match. This
+selection isn't used as the search text the next time ⌘F is pressed (§4.1).
 
-一覧を作った後にノートが書き換わり、覚えていた位置の文字列が検索語と違う場合は、ノートの最初の一致を選択する。
+If the note has changed since the list was made and the text at the remembered position is no longer
+the search term, the first match in the note is selected.
 
-ノートを表示する処理は、次の順に進む。切替画面のページとノートのページは、Swift を介してやり取りする。
+Showing a note goes in the following order. The switcher's page and the note's page talk through
+Swift.
 
-1. 利用者が行を選ぶ。切替画面のページは、Swift に `select` を送る。`select` には、ノートの名前と、置く位置（`land`：検索欄の入力と、行の一致の位置）を入れる。
-2. Swift はノートを開き、ノートのページに `open` を送る。`open` には、受け取った `land` をそのまま入れる。
-3. ノートのページはノートを表示し、`land` に従って選択、表示位置、印を設定する。
+1. The user selects a row. The switcher's page sends `select` to Swift, with the note's name and
+   where to land (`land`: the search field's text and the position of the row's match).
+2. Swift opens the note and sends `open` to the note's page, with the `land` it received as it is.
+3. The note's page shows the note and sets the selection, the scroll position and the marks by
+   `land`.
 
-検索欄の入力が変わるたびに、切替画面のページは `marks` で入力を Swift に送る。Swift はそれをノートのページに渡し、ノートのページが印を付け直す。
+Each time the search field's text changes, the switcher's page sends the text to Swift with `marks`.
+Swift passes it to the note's page, which makes the marks again.
 
-一覧の外の操作で、切替画面を開いたままノートが開いたとき（⌃Tab、開いているノートをゴミ箱へ移したとき）は、Swift が切替画面のページに `current` でそのノートを伝える。切替画面のページは、そのノートの最初の行を選び、検索中ならそのノートに印を付ける。一覧の選択と、表示しているノートが食い違わないようにするためである。
+When a note opens from outside the list with the switcher open (by ⌃Tab, or when the open note is
+moved to the Trash), Swift tells the switcher's page which note it is with `current`. The switcher's
+page selects that note's first row and, while searching, has the note marked. This keeps the list's
+selection and the note in sight from disagreeing.
 
-### 4.7 検索履歴
+### 4.7 Search history
 
-前に検索した入力は、検索欄で ↑↓ を押すとたどれる。VS Code の検索欄と同じキーである。
+↑↓ in the search field go through earlier searches. These are the keys VS Code's search field uses.
 
-- 検索に使った入力を、検索履歴に加える。使ったとは、その入力の結果から行を選んでノートを表示したことをいう。切替画面を閉じたときに検索欄が空でなければ、その入力も加える。
-- 同じ入力がすでに検索履歴にあれば、古いほうを消す。検索履歴は 50 件までとし、アプリを終了すると消える。
-- 検索欄で ↑ を押すと、1 つ前の入力を検索欄に入れて全選択し、その入力で検索する。続けて ↑ を押すと、さらに前の入力にさかのぼる。
-- ↓ を押すと、新しい入力のほうへ戻る。最後は、さかのぼる前に検索欄にあった入力に戻る。
-- 検索欄と同じ入力は飛ばす。いちばん古い入力まで来たら、それ以上は動かない。
-- 文字を入力すると、さかのぼりは最新の入力からやり直しになる。
+- A search that was used is added to the search history. Used means that a row of its results was
+  selected and its note shown. If the search field isn't empty when the switcher closes, its text is
+  added too.
+- If the same text is already in the search history, the older one is removed. The search history
+  holds at most 50 searches, and is gone when the app quits.
+- ↑ in the search field puts the search before in the search field, selects all of it, and searches
+  for it. Pressing ↑ again goes further back.
+- ↓ comes forward again. In the end it comes back to the text the search field had before going
+  back.
+- A search that is the same as the search field's text is skipped. At the oldest search, ↑ goes no
+  further.
+- Typing a character makes going back start over from the latest search.
 
-← と → は使わない。検索欄のカーソルの移動に使うキーであり、さかのぼった入力を直して使えなくなるためである。
+← and → aren't used for this. They move the cursor in the search field, and taking them would keep a
+recalled search from being edited before it is used.
 
-### 4.8 操作の一覧
+### 4.8 Keys and mouse
 
-切替画面のキーの操作を表 7 に示す。↑↓、↩、Tab の動作は、フォーカスが検索欄にあるか一覧にあるかで変わる。
+Table 7 lists the switcher's keys. What ↑↓, ↩ and Tab do depends on whether the focus is in the
+search field or in the list.
 
-表7：切替画面のキーの操作
+Table 7: Keys in the switcher
 
-| キー | フォーカスが検索欄にあるとき | フォーカスが一覧にあるとき |
+| Key | With the focus in the search field | With the focus in the list |
 |---|---|---|
-| ↑ / ↓ | 検索履歴を前 / 後へたどる（§4.7） | 前後の行を選び、その行のノートを表示する（§4.6） |
-| ↩ | 一覧の先頭の行へフォーカスを移し、その行のノートを表示する | 選択中の行のノートを開いたまま、切替画面を閉じる |
-| Tab | 一覧へフォーカスを移す | 検索欄へフォーカスを移す |
-| Esc | 切替画面を閉じる。ホットキーで出したパネルは、同時に隠す（§4.1） | 検索欄にあるときと同じ |
-| ⌘⌫ | 選択中の行のノートを、確認してからゴミ箱へ移す | 検索欄にあるときと同じ |
-| ⌥↑ / ⌥↓ | ピン留めしたノートを上下へ移す。検索欄が空のときだけ使える | 検索欄にあるときと同じ |
-| ⌘A | 検索欄の入力を全選択する | 割り当てない |
+| ↑ / ↓ | Go back / forward in the search history (§4.7) | Select the row before / after and show its note (§4.6) |
+| ↩ | Moves the focus to the first row of the list and shows that row's note | Closes the switcher with the selected row's note left open |
+| Tab | Moves the focus to the list | Moves the focus to the search field |
+| Esc | Closes the switcher. A panel that the hot key brought up is hidden at the same time (§4.1) | The same as in the search field |
+| ⌘⌫ | Moves the selected row's note to the Trash, after asking | The same as in the search field |
+| ⌥↑ / ⌥↓ | Move a pinned note up / down. Only with the search field empty | The same as in the search field |
+| ⌘A | Selects all the text in the search field | Not assigned |
 
-このほか、⌘P と ⌘F でフォーカスを移すか、切替画面を閉じる（§4.1）。⌘1〜⌘9 は、1〜9 番目のピン留めしたノートを開き、切替画面を閉じる。
+Besides these, ⌘P and ⌘F move the focus or close the switcher (§4.1). ⌘1 to ⌘9 open the first to
+ninth pinned note and close the switcher.
 
-マウスの操作を表 8 に示す。
+Table 8 lists what the mouse does.
 
-表8：切替画面のマウスの操作
+Table 8: Mouse actions in the switcher
 
-| 操作 | 動作 |
+| Action | What it does |
 |---|---|
-| 行のクリック | 一覧にフォーカスを移してその行を選び、ノートを表示する |
-| 見出しのクリック | そのノートの最初の一致行をクリックしたときと同じ |
-| 行か見出しのダブルクリック | クリックした行のノートを開いたまま、切替画面を閉じる |
-| キー表示のドラッグ | ピン留めしたノートを並べ替える。検索欄が空のときだけ使える |
-| ピン留めのボタンのクリック | ピン留めを切り替える |
-| ゴミ箱のボタンのクリック | その行のノートを、確認してからゴミ箱へ移す |
-| 切替画面の左端のドラッグ | 切替画面の幅を変える（§4.2） |
+| Click on a row | Moves the focus to the list, selects the row and shows its note |
+| Click on a heading | The same as a click on that note's first match row |
+| Double-click on a row or a heading | Closes the switcher with the clicked row's note left open |
+| Drag on a key label | Reorders the pinned notes. Only with the search field empty |
+| Click on a pin button | Pins or unpins the note |
+| Click on a trash button | Moves that row's note to the Trash, after asking |
+| Drag on the switcher's left edge | Changes the switcher's width (§4.2) |
 
-日本語入力の変換中は、Enter、Esc、矢印キーを切替画面の操作に使わない。
+While a Japanese input method is composing, Enter, Esc and the arrow keys don't act on the switcher.
 
-ゴミ箱へ移す前の確認が閉じたときは、フォーカスを切替画面の元の場所（一覧か検索欄）に戻す。タイトルバーでノート名の入力を終えたときは、フォーカスをノートに置く。
+When the confirmation before moving a note to the Trash closes, the focus goes back to where it was
+in the switcher: the list or the search field. When typing a note's name in the title bar ends, the
+focus goes to the note.
 
-## 5. ブリッジのメッセージ
+## 5. Bridge messages
 
-ノートのページと切替画面のページは、それぞれ自分の `EditorBridge` を持つ。2 つのページは直接やり取りせず、Swift が中継する。切替画面に関わるメッセージを表 9 に示す。「ページ」の列は、Swift とやり取りする側のページである。現行から、`switcher` の内容を変え、`switcherShown`、`marks`、`close`、`current`、`side`、`sideWidth` を加える。`options` の `noteShare` と、メッセージの `noteShare` はなくす。
+The note's page and the switcher's page each have an `EditorBridge` of their own. The two pages
+don't talk to each other directly; Swift passes their messages on. Table 9 lists the messages that
+concern the switcher. The Page column is the page that Swift talks to. Compared with the previous
+design, `switcher` has new contents; `switcherShown`, `marks`, `close`, `current`, `side` and
+`sideWidth` are added; and `noteShare` is removed, both the one in `options` and the message.
 
-表9：切替画面に関わるメッセージ
+Table 9: Messages that concern the switcher
 
-| 向き | 名前 | ページ | 内容 |
+| Direction | Name | Page | Contents |
 |---|---|---|---|
-| Swift→JS | `side` | 切替画面 | このページを切替画面のページにする。ページを読み込むたびに送る |
-| Swift→JS | `switcher` | 切替画面 | `{notes, current, key, find, force, toggle, dismiss, picked}`：切替画面を開閉する。`current` は開いているノートの名前。`key` は、切替画面のウインドウにフォーカスがあるか。`find` が真なら検索欄に、偽なら一覧にフォーカスを置く。`toggle` が真なら、フォーカスの位置にかかわらず閉じる。`force` が真なら閉じない。`dismiss` が真なら、Esc でパネルも隠す。`picked` は、すぐに検索する文字列（§4.1） |
-| JS→Swift | `switcherShown` | 切替画面 | `{shown, height}`：切替画面を開いたか、フォーカスを置いたか（真）、閉じたか（偽）。`height` は、開いたときやフォーカスを置いたときのウインドウの高さの上限（§4.2） |
-| Swift→JS | `close` | 切替画面 | 切替画面を閉じる |
-| Swift→JS | `current` | 切替画面 | ノートの名前：一覧の外の操作で開いたノート。その最初の行を選ぶ（§4.6） |
-| JS→Swift | `select` | 切替画面 | `{id, land}`：ノートを開く。`land` は `{query, place}` で、検索欄の入力と、行の一致の位置（一致のない行では null） |
-| Swift→JS | `open` | ノート | `{id, text, opening, land}`：ノートを開く。`land` は、`select` で受け取ったものをそのまま入れる。切替画面から開くとき以外はない。`keep` はなくす |
-| JS→Swift | `marks` | 切替画面 | `{query}`：検索欄の入力。一覧を作り直すたびに送る |
-| Swift→JS | `marks` | ノート | 検索欄の入力：開いているノートで探して、印を付け直す。切替画面を閉じたときは、空の文字列で印を消す |
-| JS→Swift | `sideWidth` | 切替画面 | `{width}`：左端のドラッグで求めた切替画面の幅 |
-| JS→Swift | `escape` | ノート | Esc の最終処理。切替画面が開いていれば閉じ、開いていなければパネルを隠す |
-| JS→Swift | `escape` | 切替画面 | パネルを隠す（`dismiss` のとき） |
-| Swift→JS | `renamed` | 両方 | `{from, to}`：ノート名の変更を伝える。切替画面のページは、一覧と起点のノートの名前を付け替える |
-| Swift→JS | `notes` | 切替画面 | 一覧を更新する |
-| Swift→JS | `focus` | 両方 | フォーカスを置く。切替画面のページは、一覧か検索欄のうち、フォーカスがあった場所に戻す |
-| Swift→JS | `status` | ノート | フッターにメッセージを出す。切替画面は閉じない |
-| JS→Swift | `trash`、`pin`、`orderPins` | 切替画面 | ゴミ箱へ移す、ピン留めを切り替える、ピン留めの順を保存する |
+| Swift→JS | `side` | Switcher | Makes this page the switcher's page. Sent each time the page loads |
+| Swift→JS | `switcher` | Switcher | `{notes, current, key, find, force, toggle, dismiss, picked}`: opens or closes the switcher. `current` is the open note's name. `key` is whether the switcher's window has the focus. With `find` true the focus goes to the search field, and with it false to the list. With `toggle` true the switcher closes wherever the focus is. With `force` true it doesn't close. With `dismiss` true, Esc hides the panel too. `picked` is text to search for at once (§4.1) |
+| JS→Swift | `switcherShown` | Switcher | `{shown, height}`: whether the switcher has opened or taken the focus (true), or closed (false). `height` is the limit on the window's height, sent when the switcher opens or takes the focus (§4.2) |
+| Swift→JS | `close` | Switcher | Closes the switcher |
+| Swift→JS | `current` | Switcher | A note's name: the note that was opened from outside the list. Its first row is selected (§4.6) |
+| JS→Swift | `select` | Switcher | `{id, land}`: opens a note. `land` is `{query, place}`: the search field's text and the position of the row's match (null for a row with no match) |
+| Swift→JS | `open` | Note | `{id, text, opening, land}`: opens a note. `land` is what `select` brought, as it is, and is absent unless the note is opened from the switcher. `keep` is removed |
+| JS→Swift | `marks` | Switcher | `{query}`: the search field's text. Sent each time the list is made again |
+| Swift→JS | `marks` | Note | The search field's text: the page finds it in the open note and makes the marks again. When the switcher closes, an empty string clears the marks |
+| JS→Swift | `sideWidth` | Switcher | `{width}`: the switcher's width, worked out from the drag on its left edge |
+| JS→Swift | `escape` | Note | Esc, when nothing else handled it. Closes the switcher if it is open, and otherwise hides the panel |
+| JS→Swift | `escape` | Switcher | Hides the panel (with `dismiss`) |
+| Swift→JS | `renamed` | Both | `{from, to}`: a note has a new name. The switcher's page renames the note in the list, and the starting note |
+| Swift→JS | `notes` | Switcher | Updates the list |
+| Swift→JS | `focus` | Both | Takes the focus. The switcher's page puts it back where it was: the list or the search field |
+| Swift→JS | `status` | Note | Shows a message in the footer. The switcher doesn't close |
+| JS→Swift | `trash`, `pin`, `orderPins` | Switcher | Move a note to the Trash, pin or unpin a note, save the order of the pinned notes |
 
-このほか、Swift は ⌘F で、ノートのページの `findText()` を呼ぶ（`evaluateJavaScript`）。`findText()` は、§4.1 の条件に合う選択中の文字列を返し、合わなければ空の文字列を返す。
+Besides these, on ⌘F Swift calls `findText()` in the note's page (`evaluateJavaScript`).
+`findText()` returns the selected text if it meets the conditions of §4.1, and an empty string
+otherwise.
 
-表 3 の操作と、`switcher` に入れる値の対応を表 10 に示す。開閉とフォーカスの判断は、フォーカスの位置を知っている切替画面のページが行う。
+Table 10 gives the values that `switcher` carries for each action of Table 3. The switcher's page,
+which knows where the focus is, decides whether to open or close and where the focus goes.
 
-表10：切替画面を開く操作と、`switcher` に入れる値
+Table 10: Actions that open the switcher, and the values in `switcher`
 
-| 操作 | Swift の関数 | `find` | `force` | `toggle` | `dismiss` | `picked` |
+| Action | Swift function | `find` | `force` | `toggle` | `dismiss` | `picked` |
 |---|---|---|---|---|---|---|
-| ⌘P | `toggleSwitcher` | 偽 | 偽 | 偽 | 偽 | 空 |
-| ⌘F | `find` | 真 | 偽 | 偽 | 偽 | パネルにフォーカスがあれば `findText()` の値 |
-| タイトルバーの一覧ボタン | `browseClicked` | 偽 | 偽 | 真 | 偽 | 空 |
-| メニューの「Search Notes」と、Search notes のホットキー | `search` | 真 | 真 | 偽 | パネルが隠れていれば真 | 空 |
+| ⌘P | `toggleSwitcher` | false | false | false | false | empty |
+| ⌘F | `find` | true | false | false | false | The value of `findText()`, if the panel has the focus |
+| The list button in the title bar | `browseClicked` | false | false | true | false | empty |
+| "Search Notes" in the menu, and the Search notes hot key | `search` | true | true | false | true if the panel was hidden | empty |
 
-`switcherShown` を受け取った Swift は、`setSwitcherShown` で切替画面のウインドウを出すか、下げる（§4.2）。閉じたときは、ノートのページに空の `marks` を送って印を消し、ノートにフォーカスを置く。
+On `switcherShown`, Swift brings the switcher's window up or takes it away with `setSwitcherShown`
+(§4.2). When the switcher has closed, Swift sends an empty `marks` to the note's page to clear the
+marks, and gives the note the focus.
 
-## 6. 実装
+## 6. Implementation
 
-### 6.1 変更するファイル
+### 6.1 Files changed
 
-この節は、実装した時点のファイルと関数で書いている。その後、`PanelController.swift` と `main.js` をいくつかのファイルに分けた。今の構成は `docs/design.md` の表 2 にある。
+This section names the files and functions as they were when this design was implemented.
+`PanelController.swift` and `main.js` have since been split into several files. Table 2 of
+`docs/design.md` has the files as they are now.
 
-変更するファイルと役割を表 11 に示す。このほか、`editor/src` をまとめたビルド結果の `web/editor.js` を作り直す。
+Table 11 lists the files changed and what each does. Besides these, `web/editor.js`, the bundle
+built from `editor/src`, is built again.
 
-表11：変更するファイルと役割
+Table 11: Files changed and what they do
 
-| ファイル | 役割 | 主な関数・要素 |
+| File | Role | Main functions and elements |
 |---|---|---|
-| `editor/src/logic.js` | 検索の処理。現行から変えない | `fold`、`searchTerms`、`fuzzyMatch`、`rankNotes`、`snippetAt` |
-| `editor/src/main.js` | 切替画面のページの表示と操作。ノートのページの印と、行の一致への移動 | 切替画面：`showSwitcher`、`closeSwitcher`、`update`、`show`、`recall`、`onKey`。ノート：`land`、`markMatches`、`findText` |
-| `web/index.html` | 切替画面の要素。プレビューと境界バーを除き、一覧がフォーカスを持てるようにする。幅を変える左端（`#edge`）を置く | `#results`、`#edge` |
-| `web/style.css` | 切替画面のページの見た目 | `.side`、`#switcher`、`#edge`、`#results`、`.key` |
-| `Sources/Notepanel/PanelController.swift` | 切替画面のウインドウ、2 つのページの中継、⌘F、タイトルバーの一覧ボタン | `configureSide`、`setSwitcherShown`、`placeSide`、`handleSwitcher`、`find`、`showSwitcher`、`browseClicked` |
-| `Sources/Notepanel/App.swift`、`Settings.swift` | `noteShare` の設定をなくし、切替画面の幅の既定値を置く | `Prefs.defaultSideWidth`、`Prefs.minSideWidth` |
-| `Sources/Notepanel/KeysWindow.swift` | キー操作の一覧を、表 7 に合わせる | `switcherKeys`、`editingKeys` |
+| `editor/src/logic.js` | The search. Unchanged from the previous design | `fold`, `searchTerms`, `fuzzyMatch`, `rankNotes`, `snippetAt` |
+| `editor/src/main.js` | What the switcher's page shows and does. In the note's page, the marks, and going to a row's match | Switcher: `showSwitcher`, `closeSwitcher`, `update`, `show`, `recall`, `onKey`. Note: `land`, `markMatches`, `findText` |
+| `web/index.html` | The switcher's elements. The preview and the divider bar are removed, and the list can take the focus. The left edge that changes the width (`#edge`) is added | `#results`, `#edge` |
+| `web/style.css` | The look of the switcher's page | `.side`, `#switcher`, `#edge`, `#results`, `.key` |
+| `Sources/Notepanel/PanelController.swift` | The switcher's window, passing messages between the two pages, ⌘F, and the list button in the title bar | `configureSide`, `setSwitcherShown`, `placeSide`, `handleSwitcher`, `find`, `showSwitcher`, `browseClicked` |
+| `Sources/Notepanel/App.swift`, `Settings.swift` | The `noteShare` setting is removed, and the defaults for the switcher's width are added | `Prefs.defaultSideWidth`, `Prefs.minSideWidth` |
+| `Sources/Notepanel/KeysWindow.swift` | The list of keys is brought in line with Table 7 | `switcherKeys`, `editingKeys` |
 
-`main.js` は、一覧の行を `rows` に持つ。行はノートと、表示する一致の番号 `at` からなる。一致がない行の `at` は −1 とする。`shown` は、最後にノートを表示した行である。一覧を作り直すと、`shown` はなくなる。
+`main.js` keeps the list's rows in `rows`. A row is a note and `at`, the number of the match to
+show. A row with no match has an `at` of −1. `shown` is the row whose note was last shown. Making
+the list again clears `shown`.
 
-### 6.2 実装の方針
+### 6.2 Approach
 
-機能ごとの置き場所を表 12 に示す。
+Table 12 shows where each feature lives.
 
-表12：機能ごとの置き場所
+Table 12: Where each feature lives
 
-| 機能 | 置き場所 | 既存の処理への影響 |
+| Feature | Where it lives | Effect on existing code |
 |---|---|---|
-| 切替画面のウインドウ | 枠のない `NotePanel` を、パネルの子ウインドウとして出す。同じページを別の Web ビューに読み込み、`side` で切替画面のページにする | パネル、タイトルバー、ノートのページのレイアウトは変えない。キーのコマンドとショートカットは、パネルと同じものを持たせる |
-| ノートの表示 | 現行の `select` → `open` の往復を使い、置く位置（`land`）を加える。Swift はそれを中継するだけで、中身を読まない | Swift の開く処理は、`land` を渡すほかは変えない。プレビュー用の CodeMirror はなくす |
-| 選択、表示位置、印 | ノートのページが、`open` を受けた直後の 1 か所（`land`）で設定する | なし |
-| ノートの印 | エディタに持たせた専用の状態（`marks`）に、ノートのページが今の本文で探した一致の位置を入れる | CodeMirror の検索機能は使わない。検索パネルと、そのキーの割り当てをなくす |
-| 開閉とフォーカス | 切替画面のページの `showSwitcher` の 1 か所で決める。Swift は、どの操作かを `find`、`force`、`toggle` で、切替画面のウインドウにフォーカスがあるかを `key` で渡すだけである | 操作ごとに別のメッセージを作らない |
-| ⌘F で選択中の文字列を探す | Swift が `findText()` をノートのページで呼び、結果を `picked` で切替画面のページに渡す | なし |
-| キーの操作 | 検索欄と一覧に、同じ関数（`onKey`）を付ける。フォーカスの場所で変わる動作だけを、その中で分ける | なし |
-| 検索履歴 | 行を選んでノートを表示する関数（`show`）と、切替画面を閉じる関数（`closeSwitcher`）で記録する | 個々の閉じ方の処理には手を入れない |
-| Esc | ノートの Esc は、Swift が切替画面を閉じるか、パネルを隠すかを決める。パネルを隠すかどうかは、現行のまま Swift の `search()` が決めて `dismiss` で渡す | なし |
+| The switcher's window | A borderless `NotePanel`, shown as the panel's child window. The same page is loaded in another web view and made the switcher's page with `side` | The layout of the panel, the title bar and the note's page doesn't change. The window gets the same key commands and shortcuts as the panel |
+| Showing a note | The round trip of `select` → `open` from the previous design, with where to land (`land`) added. Swift only passes it on, without reading it | Swift's opening of a note is unchanged, apart from passing `land`. The CodeMirror for the preview is removed |
+| Selection, scroll position, marks | The note's page sets them in one place (`land`), right after it receives `open` | None |
+| Marks in the note | A state of its own in the editor (`marks`) holds the positions of the matches that the note's page found in the text as it is now | CodeMirror's search isn't used. The search panel and its key bindings are removed |
+| Opening, closing and focus | Decided in one place, `showSwitcher` in the switcher's page. Swift only passes which action it was, with `find`, `force` and `toggle`, and whether the switcher's window has the focus, with `key` | No separate message for each action |
+| ⌘F searching for the selected text | Swift calls `findText()` in the note's page and passes the result to the switcher's page as `picked` | None |
+| Keys | The search field and the list have the same function (`onKey`). Only what depends on where the focus is branches inside it | None |
+| Search history | Recorded in the function that selects a row and shows its note (`show`) and in the one that closes the switcher (`closeSwitcher`) | The code for each way of closing isn't touched |
+| Esc | For Esc in the note, Swift decides whether to close the switcher or hide the panel. Whether Esc in the switcher hides the panel is decided by Swift's `search()` and passed with `dismiss`, as in the previous design | None |
 
-`selectNextOccurrence`（⌘D）と `selectSelectionMatches`（⇧⌘L）は、CodeMirror の検索機能のキーの割り当てに入っていた。検索パネルをなくしても使えるように、この 2 つだけを割り当て直す。
+`selectNextOccurrence` (⌘D) and `selectSelectionMatches` (⇧⌘L) were among the key bindings of
+CodeMirror's search. Only these two are bound again, so that they still work without the search
+panel.
 
-### 6.3 意図した簡略化
+### 6.3 Deliberate simplifications
 
-次の 5 点は、コードを小さく保つために簡略にしている。コードには `// shortcut:` のコメントで記してある。
+The following five are kept simple to keep the code small. The code marks them with `// shortcut:`
+comments.
 
-- 入力のたびに、全ノートの本文へ同一視の変換（§4.4）をかける。4 kB のノート 500 件で約 8 ms かかる。入力が遅れるようになったら、変換した本文を保持する。
-- 一覧は、500 行に達したノートで打ち切る（§4.4）。
-- 検索履歴は JS が持ち、アプリを終了すると消える（§4.7）。残すには、Swift に送って保存する。
-- ディスプレイの左端との間は、切替画面を開くときだけ確かめる。開いている間に、手で、⌃⌘M で、またはウインドウ管理ツールで、パネルを左端へ動かすと、切替画面はディスプレイの外にはみ出す。
-- 10 番目以降のピン留めにはキー表示がないので、ドラッグでは並べ替えられない。⌥↑ と ⌥↓ では並べ替えられる。
+- Each keystroke converts the text of every note so that the characters of §4.4 compare as the same
+  (`fold`). This takes about 8 ms for 500 notes of 4 kB each. If typing starts to lag, keep the
+  converted texts.
+- The list stops at the note that takes it to 500 rows (§4.4).
+- The search history is kept in JS and is gone when the app quits (§4.7). To keep it, send it to
+  Swift and save it there.
+- The room up to the display's left edge is checked only as the switcher opens. If the panel is
+  moved to the left edge while the switcher is open, by hand, by ⌃⌘M or by a window manager, the
+  switcher ends up off the display.
+- Pinned notes from the tenth on have no key label, so they can't be reordered by dragging. ⌥↑ and
+  ⌥↓ can reorder them.
 
-## 7. テスト
+## 7. Tests
 
-- `npm test`：文字の同一視、検索語の分割、ノート名の一致、並び順、すべての検索語を求める条件、1 行目の扱い、一致行の文面を試験する。
-- `npm run smoke`：ヘッドレスの Chrome で、ノートのページと切替画面のページを、それぞれ別のウインドウで動かす。Swift の中継は試験が代わりに行い、各ページが送るメッセージと、受けたメッセージでの動作を確かめる。切替画面のページでは、エディタを隠してウインドウいっぱいに出ること、⌘P と ⌘F で開いたときのフォーカスと選択中の行、開閉の切り替え（`find`、`force`、`toggle`、`key`）、見出しと一致行の並び、起点のノートの順、`select` の `land` と `marks`、検索欄の ↩ と一覧の ↑↓、Tab、行と見出しのクリック、`picked` での検索、検索履歴、フォーカスの戻し先、`dismiss` と `escape`、`close`、`current`、キー表示のドラッグ、左端のドラッグでの `sideWidth`、ウインドウの高さの上限。ノートのページでは、`land` での選択と印、書き換わった本文での印、`marks`（以前の版の画面を閉じないこと、空の文字列で印が消えることを含む）、`findText()`。
-- CI：`NotepanelChecks` とユニバーサルビルド、`npm test`、`npm run smoke`。`web/editor.js` が `editor/src` から作り直したものと一致するかも確かめる。
+- `npm test`: tests the characters treated as the same, splitting into search terms, matching in
+  names, the order, requiring every search term, the handling of the first line, and the text of
+  match rows.
+- `npm run smoke`: runs the note's page and the switcher's page in headless Chrome, each in a window
+  of its own. The test stands in for Swift in passing messages on, and checks what each page sends
+  and what it does with the messages it receives. In the switcher's page: that it hides the editor
+  and fills the window; the focus and the selected row when opened with ⌘P and with ⌘F; toggling
+  (`find`, `force`, `toggle`, `key`); the order of headings and match rows; the starting note's
+  place; the `land` of `select`, and `marks`; ↩ in the search field and ↑↓ in the list; Tab; clicks
+  on rows and headings; searching with `picked`; the search history; where the focus goes back to;
+  `dismiss` and `escape`; `close`; `current`; dragging a key label; `sideWidth` from dragging the
+  left edge; and the limit on the window's height. In the note's page: the selection and the marks
+  from `land`; the marks in text that has changed; `marks`, including that it doesn't close the
+  history view and that an empty string clears the marks; and `findText()`.
+- CI: `NotepanelChecks` and the universal build, `npm test` and `npm run smoke`. It also checks that
+  `web/editor.js` is what building `editor/src` again makes.
 
-## 8. 採らなかった案
+## 8. Alternatives not taken
 
-検討したうえで採らなかった案を、理由とともに表 13 に示す。
+Table 13 lists the alternatives that were considered and not taken, with the reasons.
 
-表13：採らなかった案と理由
+Table 13: Alternatives not taken, and why
 
-| 分類 | 案 | 採らなかった理由 |
+| Area | Alternative | Why it wasn't taken |
 |---|---|---|
-| 画面の構成 | パネル全体を覆い、一覧の下にプレビューを置く（現行） | 行を選んだまま、ノートの全体を見られない。検索欄の ↑↓ を行の選択に使うので、検索履歴に ↓ を使えない |
-| 画面の構成 | 切替画面を、パネルの幅の中でノートの左に並べる | ノートの幅が減り、開くたびにノートの折り返しが変わる |
-| 画面の構成 | 開いている間、パネルを切替画面の幅だけ左へ広げ、その左の部分に切替画面を置く（この設計の 1 つ前の試作） | タイトルバーもパネルと一緒に伸び、開くと一覧ボタンが左へ動く。同じ位置をもう一度押しても閉じられない |
-| 画面の構成 | 切替画面のウインドウに影を付ける | キーウインドウになると、影が角の丸みに沿わず、四角い枠に沿って付く。角が尖って見える |
-| 画面の構成 | 開いている間だけ、ノートの Web ビューを、切替画面とノートを覆う別のウインドウに移す | ページを 2 つに分けずに済むが、ゴミ箱へ移す前の確認（パネルのシート）がそのウインドウの下に隠れる。開閉のたびに Web ビューをウインドウの間で動かすので、ノートが一瞬消えるおそれもある |
-| 画面の構成 | 一覧の左右と上下に余白を置く | 選択中の行の枠の外に、使わない余白が残る |
-| 画面の構成 | 並べ替え専用のつまみを行の左に置く（現行） | ノート名に使える幅が減る。キー表示をつかめば足りる |
-| フォーカス | 検索欄と一覧の間を ↑↓ で移る | 検索欄の ↑↓ を検索履歴に使えなくなる。⌘P で一覧に、⌘F で検索欄にフォーカスを置けば足りる |
-| フォーカス | 検索欄にフォーカスを置いたまま、↩ と ⇧↩ で一致を順に送る | 一覧の ↑↓ と同じことをする、別の操作になる。↩ で一覧へ移せば、操作は 1 つで済む |
-| 検索 | エディタの検索パネル（置換、⌘G）を残す | 検索が 2 つになる。短いメモを書くための道具に、置換までは要らない |
-| 検索 | 選択した文字列で ⌘F を押したとき、選択した箇所の一致を選ぶ | 入力して ↩ を押したときと、動作が変わる |
-| 検索 | いずれかの検索語を含むノートを結果にする | 検索語を足すと結果が増え、絞り込めない（§4.4） |
-| 検索履歴 | ← → で検索履歴をたどる | 検索欄のカーソルの移動と重なる（§4.7） |
-| 検索結果の表示 | 一致箇所を太字にする | 下線で足りる |
-| 検索結果の表示 | ノート名を左の列、一致行の文面を右の列に並べる | 同じノートの 2 行目以降で、左の列が空白になる。列の幅を固定すると広すぎることが多く、狭くするとノート名が切れる |
-| 検索結果の表示 | スクロール中も、ノートの見出しを一覧の上端に固定する | 見出しと下の行の文字が重なり、見た目が悪い。一致行の上に 1 行分の余裕を残す方法（§4.5）に替えた |
-| ノートの表示 | 選択中の行のノートを、開かずに一時的に表示する | 開いているノートの状態を退避して戻す処理がエディタに入り、戻し損ねるとノートを編集できなくなる（§4.6） |
+| Layout | Cover the whole panel, with a preview under the list (the previous design) | The whole note can't be seen while a row stays selected. ↑↓ in the search field select rows, so ↓ can't be used for the search history |
+| Layout | Put the switcher at the note's left, within the panel's width | The note gets narrower, and its line wrapping changes each time the switcher opens |
+| Layout | While the switcher is open, widen the panel to the left by the switcher's width and put the switcher in that part (the prototype just before this design) | The title bar stretches with the panel, so the list button moves left on opening. Clicking the same place again doesn't close the switcher |
+| Layout | Give the switcher's window a shadow | Once it is the key window, the shadow follows the square frame instead of the round corners, and the corners look pointed |
+| Layout | Only while the switcher is open, move the note's web view into another window that covers both the switcher and the note | The page needn't be split in two, but the confirmation before moving a note to the Trash (a sheet on the panel) is hidden under that window. Moving the web view between windows on every opening and closing may also make the note vanish for a moment |
+| Layout | Margins at the list's left, right, top and bottom | Unused space is left outside the selected row's frame |
+| Layout | A handle just for reordering at a row's left (the previous design) | Less width is left for the note's name. Grabbing the key label is enough |
+| Focus | Go between the search field and the list with ↑↓ | ↑↓ in the search field can no longer be used for the search history. Putting the focus in the list with ⌘P and in the search field with ⌘F is enough |
+| Focus | Keep the focus in the search field, and step through the matches with ↩ and ⇧↩ | It is another way of doing what ↑↓ in the list do. With ↩ moving the focus to the list, one way is enough |
+| Search | Keep the editor's search panel (replace, ⌘G) | There would be two searches. A tool for writing short notes doesn't need replace |
+| Search | When ⌘F is pressed with text selected, select the match at the selection | It would work differently from typing the text and pressing ↩ |
+| Search | Find the notes that contain any of the search terms | Adding terms adds results, so they can't narrow them (§4.4) |
+| Search history | Go through the search history with ← → | They already move the cursor in the search field (§4.7) |
+| Showing results | Put the matched text in bold | The underline is enough |
+| Showing results | The note's name in a left column, and the text of its match rows in a right column | From a note's second row on, the left column is blank. A fixed column width is often too wide, and a narrow one cuts the names short |
+| Showing results | Keep the note's heading fixed at the top of the list while scrolling | The heading overlaps the text of the rows under it and looks bad. It was replaced by keeping one row's height clear above a match row (§4.5) |
+| Showing a note | Show the selected row's note for the moment, without opening it | The editor would need code that puts the open note's state aside and brings it back, and a failure to bring it back would leave the note uneditable (§4.6) |
 
-## 9. 既知の制約と未確認の項目
+## 9. Known limits and what to check on a Mac
 
-既知の制約は、次のとおりである。
+The known limits are the following.
 
-- ノートの中の置換と、⌘G による次の一致への移動がない。
-- Web ビューが 2 つになり、ページを 2 つ読み込んでおく分、メモリを使う。
-- 切替画面のウインドウにフォーカスがある間は、パネルはキーウインドウでなくなる。
+- There is no replace in a note, and no ⌘G to go to the next match.
+- There are two web views, and keeping two pages loaded takes that much more memory.
+- While the switcher's window has the focus, the panel isn't the key window.
 
-画面の動作は、ヘッドレスの Chrome でしか確かめていない。アプリが使う WKWebView とは、フォントと文字の描画が違う。Swift 側は CI でビルドしただけで、実機では動かしていない。実機では、次の点を確かめる。
+The page's behavior is checked by automated tests in headless Chrome, whose fonts and text rendering
+differ from those of WKWebView, which the app uses. The Swift side that handles the switcher's
+window (`SwitcherWindow`, `PanelController`) has no automated test other than the CI build. So the
+following are checked on a Mac.
 
-- 切替画面を開閉しても、パネル、タイトルバー、ノートの位置と大きさが変わらない。一覧ボタンを同じ位置で 2 回押すと、開いて閉じる。
-- 切替画面のウインドウが、パネルの左にすき間なく付き、上端がタイトルバーの下にそろう。高さは、ノート行がちょうど 10 行見えるところで止まり、パネルのほうが低ければ下端がパネルの下端にそろう。
-- 切替画面にフォーカスがあってもなくても、角が 7 px で丸く、選択中の行の枠が下の角で欠けない。
-- 切替画面のウインドウにフォーカスがある間の、パネルの信号機ボタンと影の見た目。
-- 切替画面とノートの間で、クリックでフォーカスが移り、キー入力がフォーカスのある側に届く。最初のクリックが、行の選択やノートのカーソルの位置にも効く。
-- 切替画面の左端をドラッグすると幅が変わり、次に開いたときも同じ幅になる。パネルを動かしたり大きさを変えたりすると、切替画面が付いてくる。
-- ディスプレイの左端の近くで開くと、パネルが右へ動き、閉じると元の位置へ戻る。
-- パネルを隠して（⌘W、ホットキー）また出すと、切替画面も一緒に消えて、また出る。
-- 開いた直後に、前に開いたときの一覧や、空のウインドウが一瞬見えることがない。
-- ⌘F が、ノート、検索欄、一覧、タイトルバーのノート名の入力中の、どこからでも働く。ノートで文字列を選択して ⌘F を押すと、その文字列で検索する。
-- ゴミ箱へ移す前の確認を閉じた後、フォーカスが一覧に戻り、↑↓ でノートを移れる。開いているノートをゴミ箱へ移すと、代わりに開いたノートの行が選ばれる。
-- 切替画面を開いたまま、⌘Y で以前の版の画面が開き、↑↓ と Esc が以前の版の画面に効く。切替画面は閉じない。
-- 切替画面を開いたまま ⌃Tab でノートを移ると、一覧でもそのノートが選ばれる。
-- 切替画面を開いたまま ⌃⌘M でパネルが動き、切替画面が付いてくる。
-- 一致箇所の下線が、英字だけの行でも日本語の行でも欠けずに表示される。
-- 日本語入力の変換中に、Enter、Esc、矢印キーが切替画面の操作にならない。
-- 検索のホットキーで隠れていたパネルを出し、Esc を押すと、切替画面とパネルの両方が閉じる。
+- Opening and closing the switcher doesn't change the place or size of the panel, the title bar or
+  the note. Two clicks on the list button at the same place open the switcher and close it.
+- The switcher's window sits flush against the panel's left edge, with its top at the bottom of the
+  title bar. Its height stops where exactly ten note rows show, and where the panel is shorter its
+  bottom is at the panel's bottom.
+- With or without the focus, the switcher's corners are round by 7 px, and the selected row's frame
+  isn't cut off at a bottom corner.
+- How the panel's traffic lights and shadow look while the switcher's window has the focus.
+- A click moves the focus between the switcher and the note, and keys reach the one with the focus.
+  The first click also selects the row, or places the cursor in the note.
+- Dragging the switcher's left edge changes its width, and the next time it opens it has the same
+  width. Moving or resizing the panel takes the switcher along.
+- Opened near the display's left edge, the switcher moves the panel right, and closing it moves the
+  panel back.
+- Hiding the panel (⌘W, the hot key) and showing it again takes the switcher away with it and brings
+  it back.
+- Right after opening, neither the list from the last time nor an empty window shows for a moment.
+- ⌘F works from anywhere: the note, the search field, the list, and while typing the note's name in
+  the title bar. With text selected in the note, ⌘F searches for it.
+- After the confirmation before moving a note to the Trash closes, the focus is back in the list and
+  ↑↓ go from note to note. When the open note is moved to the Trash, the row of the note opened in
+  its place is selected.
+- With the switcher open, ⌘Y opens the history view, and ↑↓ and Esc act on the history view. The
+  switcher doesn't close.
+- With the switcher open, going to another note with ⌃Tab selects that note in the list too.
+- With the switcher open, ⌃⌘M moves the panel and the switcher goes with it.
+- The underline of a match shows whole, in rows of Latin letters only and in rows of Japanese.
+- While a Japanese input method is composing, Enter, Esc and the arrow keys don't act on the
+  switcher.
+- After the search hot key brings up a hidden panel, Esc closes both the switcher and the panel.
 
-## 出典
+## Sources
 
 - [Search – Obsidian Help](https://obsidian.md/help/plugins/search)

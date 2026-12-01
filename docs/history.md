@@ -1,204 +1,273 @@
-# notepanel 履歴機能 設計書
+# notepanel: design of note history
 
-- 状態：実装済み。決定事項は §10 にまとめた。
-- 作成：2026-11-14
-- 対象のコード：`kkensuke/notepanel` の `c339216`
-- 関連：`docs/design.md` の §5.3（ノートとファイル）、§5.7（保存）、§5.8（設定）、§5.9（ブリッジのメッセージ）、§6（ショートカット一覧）
+English | [日本語](history.ja.md)
 
-## 1. 目的と範囲
+- Status: implemented. §10 lists the decisions.
+- Written: 2026-11-14
+- Code: `c339216` of `kkensuke/notepanel`. Where this document says "current" or "now" about the
+  implementation, it means the implementation at that commit, before note history was added.
+- Terms: the "notepanel folder" in this document is the folder chosen under "Data folder" in
+  Settings, and the same thing as the "data folder" in `docs/design.md`.
+- Related: §5.3 (Notes and files), §5.7 (Saving), §5.8 (Settings), §5.9 (Bridge messages) and §6
+  (Keys) of `docs/design.md`
 
-ノートの過去の状態をさかのぼり、必要な部分を取り出せるようにする。想定する場面は編集の誤りである（昨日消した段落を戻したい、など）。
+## 1. Purpose and scope
 
-次の 2 つは範囲外とする。
+Note history lets the user go back through a note's past states and take out the part that is
+needed. It is meant for editing mistakes, such as wanting back a paragraph deleted yesterday.
 
-- ディスクの故障や紛失への備え。Time Machine やクラウドの同期に任せる。
-- 過去の版でノートを置き換える「復元」。履歴画面はコピーだけを提供する（§4.4）。
+Two things are out of scope.
 
-## 2. 現状と課題
+- Protection against a failed or lost disk. That is left to Time Machine and cloud sync.
+- Restoring, which replaces the note with a past version. The history view only copies (§4.4).
 
-現在の実装（`NoteStore.backUp`、`docs/design.md` §5.7）は次のとおりである。
+## 2. Current state and problems
 
-- 保存でファイルを上書きする直前に、元の内容を `~/Library/Application Support/notepanel/Backups/` に `日時 名前.md` として書く。名前は先頭 100 文字まで。
-- 1 ノートにつき最短 10 分ごと（`backupInterval`）。直前に版を作った時刻は、メモリ上の `lastBackup` で覚える。空のファイルは残さない。版を書けなくても保存は続ける。
-- 起動時に、更新日時が 30 日より古い版を消す（`pruneBackups`）。
-- メニューバーアイコンの「Open Backups Folder」で Finder に開く。
+The implementation before this design (`NoteStore.backUp`) works as follows.
 
-次の 2 点は良い設計なので引き継ぐ。
+- Right before a save overwrites a file, the file's contents are written to
+  `~/Library/Application Support/notepanel/Backups/` as `<date and time> <name>.md`. The name is cut
+  to its first 100 characters.
+- This happens at most once every 10 minutes per note (`backupInterval`). The time of the last
+  version is remembered in memory, in `lastBackup`. Empty files aren't kept. If a version can't be
+  written, the save still goes on.
+- At launch, versions whose modification date is more than 30 days old are deleted (`pruneBackups`).
+- "Open Backups Folder" in the menu bar icon's menu opens the folder in Finder.
 
-- 版は変更があったときにしか作られない。
-- 版は普通の `.md` で、アプリの外からも読める。
+Two points of this are good design and are kept.
 
-課題は次の 5 つである。
+- A version is made only when something has changed.
+- A version is a plain `.md` file, which can be read from outside the app too.
 
-1. 版がノート名で 1 つのフォルダに並ぶ。1 行目への追従で名前が変わると、同じノートの版が別々の名前に散る。
-2. 30 日以内の版は 10 分刻みですべて残り、30 日を過ぎるとすべて消える。古い版ほど粗くてよいのに、粒度が一定である。
-3. 間引きは起動時にしか動かない。常駐アプリなので、何週間も動かないことがある。
-4. 版を見るには Finder で探すしかない。
-5. 版の保存先は固定で、変えられるのはノートのフォルダだけである。そのため、次の 2 つが起きる。
-   - 版をクラウドのフォルダに置けない。
-   - 複数のノートのフォルダを使い分けると、同じ名前のノート（たとえばフォルダ X と Y の「Todo」）の版が混ざる。
+There are five problems.
 
-## 3. 評価基準
+1. The versions of all notes sit in one folder, by note name. When a name changes to follow the
+   first line, the versions of one note are scattered under different names.
+2. Every version from the last 30 days stays, 10 minutes apart, and past 30 days they are all
+   deleted. Older versions could be sparser, yet the spacing is the same throughout.
+3. Thinning runs only at launch. The app stays running, so thinning may not run for weeks.
+4. The only way to see a version is to look for it in Finder.
+5. Where versions are kept is fixed, and only the notes folder can be changed. This has two results.
+   - Versions can't be kept in a cloud folder.
+   - With more than one notes folder in use, the versions of notes with the same name (say, "Todo"
+     in folders X and Y) get mixed.
 
-保存の方式、保存先、見せ方は独立に決められるので、それぞれに基準を置く。
+## 3. Criteria
 
-表1：評価基準
+How versions are stored, where they are stored and how they are shown can be decided independently,
+so each has its own criteria.
 
-| 対象 | 基準 | 内容 |
+Table 1: Criteria
+
+| Subject | Criterion | What it asks |
 |---|---|---|
-| 保存の方式 | 確実さ | 版が壊れたり消えたりしないか。1 つの版が壊れても、他の版に影響しないか |
-| | 単純さ | コードの量、依存の数、既存の構成（`NoteStore`、`Logic.swift`、`NotepanelChecks`）との整合、テストのしやすさ |
-| | 容量 | ディスクの使用量 |
-| | 透明性 | アプリの外（Finder、grep、Quick Look）から読めるか |
-| | 性能 | 300 ms ごとの自動保存を遅くしないか |
-| 保存先 | 設定の単純さ | 設定項目の数と、意味の分かりやすさ |
-| | 方針との整合 | ノートのフォルダには何も書かない（`docs/design.md` §5.3、§5.4）という方針を守れるか |
-| | 置き場所 | 履歴もクラウドのフォルダに置けるか。既存の任意のフォルダを、そのままノートのフォルダにできるか |
-| | 追従 | ノートのフォルダを移動・同期したとき、履歴もついてくるか |
-| | 分離 | 複数のノートのフォルダを使っても、履歴が混ざらないか |
-| | 互換 | 今の設定をそのまま使えるか |
-| 見せ方 | 見つけやすさ | 目的の版まで何操作でたどり着けるか |
-| | 安全さ | 操作を誤っても、今のノートが変わらないか |
+| How versions are stored | Reliability | Whether versions can be damaged or lost. Whether one damaged version affects the others |
+| | Simplicity | The amount of code, the number of dependencies, the fit with the existing structure (`NoteStore`, `Logic.swift`, `NotepanelChecks`), and how easy it is to test |
+| | Size | The disk space used |
+| | Transparency | Whether versions can be read from outside the app (Finder, grep, Quick Look) |
+| | Performance | Whether it slows the autosave that runs every 300 ms |
+| Where versions are stored | Simple settings | The number of settings, and how easy their meaning is to understand |
+| | Fit with the principles | Whether the principle of writing nothing in the notes folder (`docs/design.md` §5.3, §5.4) holds |
+| | Location | Whether the history can also be in a cloud folder. Whether any existing folder can be the notes folder as it is |
+| | Following | Whether the history comes along when the notes folder is moved or synced |
+| | Separation | Whether histories stay unmixed when more than one notes folder is used |
+| | Compatibility | Whether the current settings can be used as they are |
+| How versions are shown | Findability | How many steps it takes to reach the version that is wanted |
+| | Safety | Whether a mistaken action leaves the current note unchanged |
 
-## 4. 検討した案と結論
+## 4. Options considered and conclusions
 
-### 4.1 保存の方式：全文コピーを続ける
+In the tables of this section, ◎ means very good, ○ good, △ fair and × poor.
 
-表2：保存の方式の比較
+### 4.1 How versions are stored: keep full copies
 
-| 基準 | 全文コピー（現状） | 差分の連鎖 | git に自動コミット | macOS の版管理（`NSFileVersion`） |
+Table 2: Comparison of ways to store versions
+
+| Criterion | Full copies (current) | Chain of diffs | Automatic git commits | macOS versions (`NSFileVersion`) |
 |---|---|---|---|---|
-| 確実さ | ◎ 各版が独立している | △ 途中の 1 つが壊れると、それ以降を戻せない | ○ 堅牢。ただし外部の仕組みに頼る | △ 下の注を参照 |
-| 単純さ | ◎ すでにある | × 差分の作成と適用に加え、間引くときに差分の合成が要る | × プロセスの起動が要る。間引くには履歴の書き換えが要る | △ API は小さいが、挙動の文書が乏しく検証しにくい |
-| 容量 | ○ 間引けば十分小さい（§5.3） | ◎ | ◎ | ◎（OS が管理する） |
-| 透明性 | ◎ 普通の `.md` | × 専用の形式 | ○ git を使える人なら読める | × アプリの外からほぼ見えない |
-| 性能 | ◎ 10 分に 1 回、小さなファイルを書くだけ | ○ | △ コミットのたびにプロセスを起動する | ○ |
+| Reliability | ◎ Each version stands alone | △ If one in the middle is damaged, nothing after it can be brought back | ○ Robust, but it relies on an outside mechanism | △ See the note below |
+| Simplicity | ◎ Already there | × Diffs must be made and applied, and combined when thinning | × A process must be started. Thinning needs history rewritten | △ The API is small, but its behavior is poorly documented and hard to verify |
+| Size | ○ Small enough once thinned (§5.3) | ◎ | ◎ | ◎ (managed by the OS) |
+| Transparency | ◎ Plain `.md` files | × A format of its own | ○ Readable by those who can use git | × Almost invisible from outside the app |
+| Performance | ◎ Only writes a small file once in 10 minutes | ○ | △ Starts a process for every commit | ○ |
 
-注：`NSFileVersion` の版は、文書と同じボリュームの隠しフォルダ `.DocumentRevisions-V100` に保存される。そのため、ExFAT のような macOS 標準以外のファイルシステムや、AFP・SMB・NFS で接続したネットワークボリュームでは版が残らない。また、ファイルを別のボリュームへ移すと版が失われる（出典は末尾）。notepanel は保存先のフォルダを利用者が選べるので、この制約は合わない。
+Note: `NSFileVersion` keeps versions in a hidden folder, `.DocumentRevisions-V100`, on the same
+volume as the document. So versions aren't kept on file systems that aren't native to macOS, such as
+ExFAT, or on network volumes connected by AFP, SMB or NFS. Versions are also lost when a file moves
+to another volume (see Sources). notepanel lets the user choose the folder where notes are kept, so
+this limit doesn't suit it.
 
-結論：全文コピーを続ける。容量は間引きで抑える（§5.3）。差分で詰めるほどの容量にはならない。
+Conclusion: keep full copies. Thinning keeps the size down (§5.3). The size never gets large enough
+to be worth packing with diffs.
 
-### 4.2 版を作る時機：変更したときだけ
+### 4.2 When versions are made: only on a change
 
-定時（1 時間ごとなど）のスナップショットは作らない。変更したときにだけ版を作る今の方式なら、編集していないノートの版は増えず、重複を除く処理も要らない。最初に挙げた「1 時間・1 日・1 週」という粒度は、間引きの区切りとして実現する（§5.3）。
+No snapshots are made on a schedule, such as every hour. The current way, a version only when the
+note has changed, adds no versions for notes that aren't edited, and needs no removal of duplicates.
+The spacing proposed at first, an hour, a day and a week, is achieved as the buckets of thinning
+(§5.3).
 
-### 4.3 保存先：notepanel フォルダを選ぶ
+### 4.3 Where versions are stored: choose a notepanel folder
 
-表3：保存先の比較
+Table 3: Comparison of places to store versions
 
-| 基準 | A：App Support に固定（現状） | B：履歴フォルダも別に選ぶ | C：notepanel フォルダを選び、中に Notes と History を置く | D：ノートのフォルダ内に隠しフォルダを置く |
+| Criterion | A: fixed in App Support (current) | B: choose a history folder separately too | C: choose a notepanel folder, with Notes and History in it | D: a hidden folder inside the notes folder |
 |---|---|---|---|---|
-| 設定の数 | 1 | 2 | 1 | 1 |
-| 方針との整合 | ◎ | ◎ | ◎ | × ノートのフォルダに隠しフォルダを書く |
-| 履歴もクラウドに置ける | × | ◎ | ◎ | ◎ |
-| 任意のフォルダをノートのフォルダにできる | ◎ | ◎ | × 中の `Notes` に限られる | ◎ |
-| 追従 | × | △ 2 つを自分で移す | ◎ | ◎ |
-| 分離 | △ フォルダごとに分ける処理が要る | △ 履歴フォルダを替え忘れると混ざる | ◎ | ◎ |
-| 互換 | ◎ | ◎ | × 設定の意味が変わる（既定のままなら影響しない） | ◎ |
-| コード | 小 | 中（設定項目が増える） | 小 | 最小 |
+| Number of settings | 1 | 2 | 1 | 1 |
+| Fit with the principles | ◎ | ◎ | ◎ | × Writes a hidden folder in the notes folder |
+| The history can be in the cloud too | × | ◎ | ◎ | ◎ |
+| Any folder can be the notes folder | ◎ | ◎ | × Only the `Notes` in it | ◎ |
+| Following | × | △ The user moves the two | ◎ | ◎ |
+| Separation | △ Needs code that keeps the folders apart | △ Mixed if the history folder isn't switched too | ◎ | ◎ |
+| Compatibility | ◎ | ◎ | × The setting's meaning changes (no effect with the default) | ◎ |
+| Code | Small | Medium (more settings) | Small | Smallest |
 
-結論：C を採る。設定画面で notepanel フォルダを選び、その中にノート（`Notes`）と履歴（`History`）を置く。
+Conclusion: C. A notepanel folder is chosen in Settings, and holds the notes (`Notes`) and the
+history (`History`).
 
-- 履歴をクラウドで管理したいという要望を満たす。ノートと履歴が必ず 1 組で切り替わるので、追従と分離の問題も生じない。
-- ノートのフォルダには何も書かないという方針を守れる。履歴は隠しフォルダにならず、Finder から普通に見える。ノートのフォルダを git で管理していても、`.gitignore` に何かを加える必要がない。
-- 代償は 2 つあり、どちらも小さい。
-  - 任意のフォルダを、そのままノートのフォルダにはできない。ただし、notepanel は他のツールとフォルダを共有しない方針なので、困る場面はほぼない。
-  - 今の設定の意味が変わる。ただし、既定の配置（`~/Library/Application Support/notepanel/Notes`）はディスク上で変わらないので、影響を受けるのはノートのフォルダを変更している利用者だけである（§6）。
+- It meets the wish to keep the history in the cloud. The notes and the history always switch as a
+  pair, so the problems of following and separation don't arise.
+- The principle of writing nothing in the notes folder holds. The history isn't a hidden folder and
+  shows in Finder as usual. Even if the notes folder is under git, nothing needs adding to
+  `.gitignore`.
+- It has two costs, both small.
+  - Not any folder can be the notes folder as it is. But notepanel's policy is not to share its
+    folder with other tools, so this rarely matters.
+  - The current setting's meaning changes. But the default layout
+    (`~/Library/Application Support/notepanel/Notes`) stays the same on disk, so only users who have
+    changed the notes folder are affected (§6).
 
-経緯：議論の途中では一度 D を推した。しかし、C の欠点として挙げた「選んだフォルダとノートのフォルダが別物になる」は、`~/Dropbox` そのものを親に選ぶ例で考えたためだった。`~/Dropbox/notepanel` のような専用フォルダを選ぶ前提なら、この欠点は当たらない。そのため C に改めた。
+How this was decided: partway through the discussion, D was favored. But the drawback held against
+C, that the folder chosen and the notes folder are different things, came from picturing `~/Dropbox`
+itself chosen as the parent. If a folder of its own such as `~/Dropbox/notepanel` is chosen, the
+drawback doesn't apply. So the choice was changed to C.
 
-### 4.4 見せ方：コピーだけの履歴画面
+### 4.4 How versions are shown: a history view that only copies
 
-表4：見せ方の比較
+Table 4: Comparison of ways to show versions
 
-| 案 | 見つけやすさ | 安全さ | コード |
+| Option | Findability | Safety | Code |
 |---|---|---|---|
-| Finder だけ（現状） | × 名前と日時で探す | ◎ | なし |
-| 復元できる履歴画面 | ◎ | △ 誤って復元すると、今の状態が分からず慌てる | 中（復元の前に今の本文を 1 版残す処理と、本文の置き換えが要る） |
-| コピーだけの履歴画面 | ◎ | ◎ ノートを書き換える経路がない | 小 |
+| Finder only (current) | × Search by name and date | ◎ | None |
+| A history view that can restore | ◎ | △ After a mistaken restore, the user can't tell what the current state is, and panics | Medium (the current text must be kept as a version before a restore, and the text replaced) |
+| A history view that only copies | ◎ | ◎ No path changes the note | Small |
 
-結論：コピーだけの履歴画面にする。全体を戻したいときは、全文をコピー → Esc → ⌘A ⌘V で戻せる。手順はすべて目に見え、⌘Z で取り消せる。
+Conclusion: a history view that only copies. To bring a whole version back: copy all of it → Esc →
+⌘A ⌘V. Every step is in sight, and ⌘Z undoes it.
 
-### 4.5 保持期間：設定で選び、notepanel フォルダに保存する
+### 4.5 Retention period: chosen in Settings, saved in the notepanel folder
 
-保持期間（週に 1 つ残す段の終わり）は、設定画面で「1 年」と「無期限」から選ぶ。既定は「無期限」とする。
+The retention period, which is where the tier that keeps one version a week ends, is chosen in
+Settings from one year and forever. The default is forever.
 
-設定で選べるようにすると、次の 2 つの懸念がある。それぞれ次のように対処する。
+Making it a setting raises two concerns, which are handled as follows.
 
-- 期間を短くすると、古い版が消えて元に戻せない。→ 短くするときは確認を出し、承認されたときだけ消す（§5.6）。
-- 同じ notepanel フォルダを複数の Mac から使い、Mac ごとに期間が違うと、短い方の Mac が古い版を消し、その削除が同期される。→ 期間を Mac ごとの設定（`UserDefaults`）ではなく、notepanel フォルダの `settings.json` に保存する。こうすれば、設定もフォルダと一緒に同期される。
+- Shortening the period deletes old versions for good. → Shortening it asks for confirmation, and
+  deletes only when the user agrees (§5.6).
+- If several Macs use the same notepanel folder with different periods, the Mac with the shorter
+  period deletes old versions, and the deletions sync. → The period is saved in `settings.json` in
+  the notepanel folder, not as a per-Mac setting (`UserDefaults`). This way the setting syncs with
+  the folder.
 
-`settings.json` が読めないとき（ファイルがない、壊れている、知らない値が入っている）は「無期限」として扱う。読み取りに失敗しても、版が消える側には倒れない。
+When `settings.json` can't be read (the file is missing, is damaged, or holds an unknown value), the
+period is taken as forever. A failed read never errs toward deleting versions.
 
-### 4.6 処理を単純にする工夫
+### 4.6 Devices that keep the code simple
 
-あえて分かりやすい規則を 1 つ加え、その代わりに別の処理や制約をなくせるものを採った。
+Each of the devices taken adds one rule that is easy to understand, and in exchange removes other
+code or limits.
 
-表5：採った工夫
+Table 5: Devices taken
 
-| 工夫 | 加えるもの | なくなるもの | 節 |
+| Device | What it adds | What it removes | Section |
 |---|---|---|---|
-| 古い履歴を退ける | ノートが新しい名前を得るとき、同じ名前の古い履歴フォルダを `(old …)` に改名する | 消したノートの版と、同じ名前の新しいノートの版が混ざること。ゴミ箱へ移すときの特別な処理（そのため「戻す」で履歴がつながる） | §5.4 |
-| 版のファイル名を、直前に版を作った時刻の記録として使う | 版を作る前に、そのノートのフォルダでいちばん新しい版の日時を見る | メモリ上の `lastBackup` と、改名時の付け替え（利用者の改名で漏れている今の不具合も消える）と、`setFolder` での初期化。再起動の直後に余分な版ができること。他の Mac が少し前に作った版を無視して、版を重ねて作ること | §5.2 |
-| 版の日時を UTC からのずれ付きで書き、間引きの区切りを UTC の固定長にする | ファイル名に `+0900` のようなずれを付ける | `Calendar` による区切りの計算と、夏時間をまたぐテスト。Mac ごとにタイムゾーンが違うとき（旅行先のノートパソコンなど）に、版の日時と区切りがずれること | §5.2、§5.3 |
+| Setting old history aside | When a note takes a new name, an old history folder of that name is renamed `(old …)` | Versions of a deleted note mixing with those of a new note of the same name. Special handling when a note is moved to the Trash (which is why "Put Back" reconnects the history) | §5.4 |
+| Using the versions' file names as the record of when the last version was made | Before a version is made, the date of the newest version in that note's folder is looked at | `lastBackup` in memory, carrying it over on a rename (which also removes the current bug of missing it when the user renames a note), and resetting it in `setFolder`. An extra version right after a restart. Making a version on top of one that another Mac made a moment ago, by ignoring it | §5.2 |
+| Writing a version's date with its offset from UTC, and using fixed-length buckets in UTC for thinning | An offset such as `+0900` in the file name | Working out buckets with `Calendar`, and tests that cross daylight saving time. Version dates and buckets that disagree between Macs in different time zones (a laptop on a trip, say) | §5.2, §5.3 |
 
-検討したが、次の 3 つは採らなかった。
+Three others were considered and not taken.
 
-- 保存のたびに版を書き、間引きで減らす（間隔の判定をなくせる）。保存は 300 ms ごとに起きうるので、そのたびにファイルの作成と削除が起き、クラウドの同期の負担が大きい。
-- 起動時にも全ノートの版を間引く（他の Mac で期間を短くしたときの反映の遅れをなくせる）。起動のたびに全フォルダを読むことになる。遅れても最終的な結果は同じなので、要らない。
-- 版を「ノートを開いている間に 1 つ」にする（時刻による間隔をなくせる）。長く書き続けると、途中の状態が残らない。
+- Write a version on every save and let thinning reduce them (which removes the interval check). A
+  save can happen every 300 ms, and each one would create and delete a file, which is a heavy load
+  on cloud sync.
+- Thin the versions of all notes at launch too (which removes the delay in applying a period
+  shortened on another Mac). Every launch would read every folder. Even with the delay the result is
+  the same in the end, so this isn't needed.
+- Keep one version for each time a note is open (which removes the interval by the clock). A long
+  stretch of writing would leave no states from partway through.
 
-## 5. 仕様
+## 5. Specification
 
-### 5.1 フォルダの構成
+### 5.1 Folder layout
 
 ```
-<notepanel フォルダ>/          既定は ~/Library/Application Support/notepanel
-├── Notes/                     ノート（*.md）
-├── History/                   版
-│   └── <ノート名>/
+<notepanel folder>/            ~/Library/Application Support/notepanel by default
+├── Notes/                     the notes (*.md)
+├── History/                   the versions
+│   └── <note name>/
 │       ├── 2026-11-14 203000 +0900.md
 │       └── 2026-11-14 191500 +0900.md
-└── settings.json              保持期間（§5.6）。期間を変えたときに作る
+└── settings.json              the retention period (§5.6); made when the period is changed
 ```
 
-- notepanel フォルダは設定画面で選ぶ（§5.6）。既定のままなら、ノートの場所は今と変わらない。
-- `Notes` と `History` は、なければ作る。
-- `Notes` には今までどおりノートしか書かない。`NoteStore.list()` は `Notes` の直下しか見ないので、`History` がノートとして表示されることはない。
-- `History` の下のフォルダの名前は、ノートの名前と一致させる。もう存在しないノートの履歴は、同じ名前が次に使われたときに `<名前> (old <日時>)` に改名して退ける（§5.4）。
-- notepanel フォルダをクラウドのフォルダに置けば、ノート、履歴、保持期間が一緒に同期される。
+- The notepanel folder is chosen in Settings (§5.6). With the default, the notes stay where they are
+  now.
+- `Notes` and `History` are made if they don't exist.
+- As before, only notes are written to `Notes`. `NoteStore.list()` looks only directly inside
+  `Notes`, so `History` never shows as a note.
+- The folders under `History` are named after their notes. The history of a note that no longer
+  exists is set aside, renamed `<name> (old <date and time>)`, the next time the same name is used
+  (§5.4).
+- With the notepanel folder in a cloud folder, the notes, the history and the retention period sync
+  together.
 
-### 5.2 版を作る
+### 5.2 Making versions
 
-- 版を作る時機、間隔（最短 10 分）、空のファイルを残さないこと、失敗しても保存を続けることは、現状と同じ（§2）。
-- 間隔は、そのノートの履歴フォルダでいちばん新しい版の日時から測る。メモリ上の `lastBackup` は廃止する（§4.6）。
-  - 再起動しても、改名しても（フォルダごと移るので）、他の Mac が版を作っても、同じ規則で判定できる。
-  - 版を作らない保存では、フォルダを 1 回読むだけで済む。版を作ったときは、間引き（§5.3）のためにもう 1 回読む。フォルダの中は多くても数百のファイルなので、300 ms ごとの保存を遅くしない。
-- 版は `History/<ノート名>/<日時>.md` に置く。
-  - `<日時>` は `yyyy-MM-dd HHmmss Z`、つまりローカル時刻と UTC からのずれである（例：`2026-11-14 203000 +0900`）。ずれを付けるので、別のタイムゾーンの Mac で読んでも同じ時刻になる。同じ名前のファイルがあれば ` 2`、` 3` …を付ける（`makeUniqueName`）。
-  - ノート名はフォルダ名にだけ使うので、先頭 100 文字への切り詰めは要らなくなる。
-- 版の日時はファイル名から読む。更新日時は、同期やコピーで変わりうるため使わない。
-- ファイル名を日時として読めないファイル（利用者が置いたものなど）は、履歴画面に出さず、間引きでも消さない。
+- When a version is made, the interval (at least 10 minutes), keeping no empty files, and saving
+  even when a version fails are the same as now (§2).
+- The interval is measured from the date of the newest version in the note's history folder.
+  `lastBackup` in memory is removed (§4.6).
+  - The same rule holds after a restart, after a rename (the folder moves as a whole), and when
+    another Mac has made a version.
+  - A save that makes no version reads the folder only once. A save that makes one reads it once
+    more, for thinning (§5.3). The folder holds a few hundred files at most, so this doesn't slow
+    the save that runs every 300 ms.
+- A version goes to `History/<note name>/<date and time>.md`.
+  - `<date and time>` is `yyyy-MM-dd HHmmss Z`: the local time and its offset from UTC (for example,
+    `2026-11-14 203000 +0900`). With the offset, a Mac in another time zone reads the same moment.
+    If a file of that name exists, ` 2`, ` 3` and so on are added (`makeUniqueName`).
+  - The note's name is used only as the folder's name, so cutting it to its first 100 characters is
+    no longer needed.
+- A version's date is read from its file name. The modification date isn't used, because syncing or
+  copying can change it.
+- A file whose name can't be read as a date, such as one the user put there, doesn't show in the
+  history view and isn't deleted by thinning.
 
-### 5.3 間引き
+### 5.3 Thinning
 
-表6：残す版
+Table 6: Versions kept
 
-| 版の古さ | 残す版 | 最大数（目安） |
+| Age of a version | Versions kept | Most there can be (roughly) |
 |---|---|---|
-| 1 時間以内 | すべて（最短 10 分間隔） | 6 |
-| 1 時間〜1 日 | 1 時間ごとに最新の 1 つ | 24 |
-| 1 日〜1 週 | 1 日ごとに最新の 1 つ | 7 |
-| 1 週〜保持期間の終わり | 1 週ごとに最新の 1 つ | 1 年なら 53、無期限なら年に 53 ずつ増える |
-| 保持期間より前 | 削除（無期限なら該当なし） | 0 |
+| Up to 1 hour | All (at least 10 minutes apart) | 6 |
+| 1 hour to 1 day | The newest in each hour | 24 |
+| 1 day to 1 week | The newest in each day | 7 |
+| 1 week to the end of the retention period | The newest in each week | 53 with one year; with forever, 53 more each year |
+| Older than the retention period | Deleted (none with forever) | 0 |
 
-- 区切りは、UTC の 1970 年 1 月 1 日から数えた固定長（1 時間、1 日、1 週）とする（§4.6）。
-  - タイムゾーンや夏時間によらず、どの Mac でも同じ版が残る。
-  - 日本時間では日の区切りが 9 時になるが、区切りの位置は利用者には見えないので、問題にならない。
-  - 「今から何時間前か」で区切ると、間引くたびに残る版がずれる。固定の区切りなら、何度間引いても結果は変わらない。
-- 版を書いた直後に、そのノートの版だけを間引く。保持期間はそのたびに `settings.json` から読むので、他の Mac で変えた期間も、同期されたあとに反映される。
-- 起動時の一括処理（`pruneBackups`）と 30 日ルールは削除する。全ノートの版を一度に間引くのは、保持期間を短くしたとき（§5.6）だけである。このときは、`(old …)` に退けたフォルダ（§5.4）も間引く。
-- 間引きの規則は、純粋関数として `Logic.swift` に置く。`limit` が `nil` なら無期限を表す。
+- The buckets have fixed lengths (1 hour, 1 day, 1 week) counted from January 1, 1970 in UTC (§4.6).
+  - Every Mac keeps the same versions, whatever its time zone or daylight saving time.
+  - In Japan time a day's bucket starts at 9:00, but users don't see where the buckets start, so
+    this is no problem.
+  - Buckets counted back from now would keep different versions each time thinning runs. With fixed
+    buckets, thinning again never changes the result.
+- Right after a version is written, only that note's versions are thinned. The retention period is
+  read from `settings.json` each time, so a period changed on another Mac takes effect once it has
+  synced.
+- The pass over everything at launch (`pruneBackups`) and the 30-day rule are removed. The versions
+  of all notes are thinned at once only when the retention period is shortened (§5.6). The folders
+  set aside as `(old …)` (§5.4) are thinned then too.
+- The thinning rule is a pure function in `Logic.swift`. A `limit` of `nil` means forever.
 
 ```swift
 /// The versions to keep: all from the last hour, then the newest in each hour for a day,
@@ -223,181 +292,264 @@ public func versionsToKeep(_ dates: [Date], now: Date, limit: TimeInterval?) -> 
 }
 ```
 
-容量の目安：10 KB のノートを毎日編集しても、版は 1 年あたり 1 MB 未満にとどまる（「1 年」なら合計でおよそ 90 版で頭打ちになる）。一方、現状では 1 日 4 時間編集すると、30 日で 720 版（約 7 MB）が残り、しかも 30 日より前には戻れない。
+A rough size: a 10 KB note edited every day adds less than 1 MB of versions a year (with one year,
+the total levels off at about 90 versions). As it is now, by contrast, editing 4 hours a day leaves
+720 versions (about 7 MB) after 30 days, and nothing from before those 30 days can be brought back.
 
-### 5.4 改名、別名保存、削除
+### 5.4 Renaming, conflict copies and deleting
 
-ノートの履歴は、ノートと同じ名前のフォルダ（`History/<ノート名>`）で探す。そのため、履歴フォルダの名前はノートの名前に合わせ続ける。
+A note's history is looked up in the folder that has the note's name (`History/<note name>`). So the
+history folder's name is kept the same as the note's.
 
-- 改名：`NoteStore.move` で、ノートのファイルと一緒に `History/<旧名>` を `History/<新名>` へ移す。
-  - `move` は、利用者の改名（`rename(_:to:)`）と 1 行目への追従（`renameToFirstLine`）の両方が通るので、ここ 1 か所を変えれば済む。
-  - 順序：まずノートのファイルを移す。それができてから、古い履歴を退け（下記）、履歴フォルダを移す。ノートのファイルを移せなければ、履歴には触れない。
-  - 版を作る間隔は履歴フォルダから測るので（§5.2）、フォルダを移せば間隔の判定もついてくる。今の `lastBackup` の付け替え（`renameToFirstLine` でしか行っておらず、利用者が改名したときに漏れている）は要らなくなる。
-- 古い履歴を退ける：ノートが新しい名前を得るときに、`History/<新しい名前>` がすでにあれば、そのフォルダを `<名前> (old yyyy-MM-dd HHmm)` に改名してから進める。
-  - ノートが新しい名前を得るのは、次の 3 か所である：新規作成（`create`）、改名と 1 行目への追従（どちらも `move`）、衝突による別名保存（`flush`）。
-  - 退けても安全な理由：`Notes` の中ではノートの名前が重ならない。そのため、新しい名前と同じ名前の履歴フォルダがあれば、それは必ずもう存在しないノートの残りである（アプリで消した、Finder で消した、Finder で名前を変えた、など）。
-  - 日時は退けた時刻（ローカル時刻）とし、書式は既存の `conflictName`（`<名前> (conflict 2026-11-07 1530)`）に合わせる。同じ名前があれば ` 2`、` 3` …を付ける（`makeUniqueName`）。
-  - 大文字・小文字だけの改名（`todo` → `Todo`）では退けない。大文字・小文字を区別しないボリュームでは、`History/todo` と `History/Todo` は同じフォルダなので、退けると自分の履歴をどかしてしまう。`rename(_:to:)` と同じく `isSameFile` で判定する。
-  - 退けるのに失敗しても、ノートの作成や改名は続ける。そのときは版が混ざるが、失われはしない。版を書けなくても保存を続けるのと同じ考え方である。
-  - 退けたフォルダは、Finder（「Open History Folder」）から見るためのものとする。履歴画面には出さない。
-- 衝突による別名保存：別名で保存したノートは新しいノートとして扱い、元の名前の履歴は移さない。
-- ゴミ箱へ移す：履歴フォルダは名前を変えずに残す。そのため、Finder の「戻す」でゴミ箱から戻したノートには、同じ名前がまた使われるまで、履歴がそのままつながる。消したノートの版は、メニューの「Open History Folder」から取り出せる。
+- Renaming: `NoteStore.move` moves `History/<old name>` to `History/<new name>` along with the
+  note's file.
+  - Both a rename by the user (`rename(_:to:)`) and following the first line (`renameToFirstLine`)
+    go through `move`, so only this one place needs to change.
+  - Order: the note's file moves first. Once that has worked, old history is set aside (below) and
+    the history folder moves. If the note's file can't be moved, the history isn't touched.
+  - The interval between versions is measured from the history folder (§5.2), so moving the folder
+    carries the interval check along. Carrying `lastBackup` over, as is done now (only in
+    `renameToFirstLine`, and missed when the user renames a note), is no longer needed.
+- Setting old history aside: when a note takes a new name and `History/<new name>` already exists,
+  that folder is first renamed `<name> (old yyyy-MM-dd HHmm)`.
+  - A note takes a new name in three places: creating a note (`create`), renaming and following the
+    first line (both in `move`), and saving to a conflict copy (`flush`).
+  - Why setting it aside is safe: no two notes in `Notes` have the same name. So a history folder
+    that has the new name is always what is left of a note that no longer exists (deleted in the
+    app, deleted in Finder, renamed in Finder, and so on).
+  - The date is when the folder was set aside, in local time, and its format follows the existing
+    `conflictName` (`<name> (conflict 2026-11-07 1530)`). If the name is taken, ` 2`, ` 3` and so on
+    are added (`makeUniqueName`).
+  - A rename that changes only the case (`todo` → `Todo`) sets nothing aside. On a case-insensitive
+    volume, `History/todo` and `History/Todo` are the same folder, so setting it aside would move
+    the note's own history out of the way. Whether the two history folders are the same is checked
+    the way `isSameFile` checks for `rename(_:to:)` (`isSameItem`).
+  - If setting aside fails, creating or renaming the note still goes on. The versions then mix, but
+    none are lost. This is the same thinking as saving even when a version can't be written.
+  - Folders that were set aside are for looking at in Finder ("Open History Folder"). They don't
+    show in the history view.
+- Saving to a conflict copy: the note saved under the other name is treated as a new note, and the
+  history under the original name isn't moved.
+- Moving to the Trash: the history folder stays under the same name. So a note brought back from the
+  Trash with Finder's "Put Back" still has its history, until the same name is used again. The
+  versions of a deleted note can be taken from "Open History Folder" in the menu.
 
-### 5.5 履歴画面
+### 5.5 The history view
 
-- 開閉：⌘Y か、ノート名の左の保存状態のアイコンのクリック（`docs/design.md` §5.2）。パネル全体を覆う。開いている間、ノートは見えなくなるだけで、何も変わらない。切替画面（⌘P）はパネルの外の別のウインドウにあるので、同時に開ける。
-- 対象：開いているノートの版を、新しい順に並べる。
-- 配置：上に版の一覧、下に選んだ版の本文を置く。本文は `<pre>` で読み取り専用に表示し、フォントと文字サイズはノートと同じにする。
-- 一覧の行：日時と、全文をコピーするボタンを置く。
-  - ボタンはリンクの Copy ボタンと同じアイコンで、押すと 1.5 秒間 ✓ になる。
-  - 日時は UI の言語（英語）で表示する。例："Today 14:20"、"Yesterday 9:05"、"Nov 3, 14:20"。1 年以上前は "Nov 3, 2025" のように年を付ける。日時の書式を作る関数は `editor/src/logic.js` に置く。
-- 版がひとつもなければ "No earlier versions" と表示する。
-- 履歴画面には、ノートを書き換える経路を持たせない。
-- データの受け渡し：⌘Y を押すと、Swift が版を読み、本文ごとまとめて JS に送る。shortcut：版が多いノートや大きなノートで送る量が重くなったら、選んだ版だけを読む方式に替える。
+- Opening and closing: ⌘Y, or a click on the save icon left of the note's name (`docs/design.md`
+  §5.2). The view covers the whole panel. While it is open, the note is only out of sight, and
+  nothing about it changes. The switcher (⌘P) is in a window of its own outside the panel, so both
+  can be open at once.
+- What it shows: the open note's versions, newest first.
+- Layout: the list of versions at the top, and the text of the selected version below it. The text
+  is shown read-only in a `<pre>`, in the same font and text size as the note.
+- A row of the list has the date and time, and a button that copies the whole text.
+  - The button has the same icon as a link's Copy button, and turns into ✓ for 1.5 seconds when
+    pressed.
+  - The date and time are in the language of the UI, English. Examples: "Today 14:20", "Yesterday
+    9:05", "Nov 3, 14:20". A version from another year has the year in place of the time, as in "Nov
+    3, 2025". The function that formats them is in `editor/src/logic.js`.
+- With no versions at all, the view says "No earlier versions".
+- The history view has no path that changes the note.
+- Passing the data: on ⌘Y, Swift reads the versions and sends them all to JS, text included.
+  shortcut: if what is sent gets heavy for a note with many versions or a large note, read only the
+  selected version instead.
 
-表7：履歴画面のキー
+Table 7: Keys in the history view
 
-| キー | 動作 |
+| Key | What it does |
 |---|---|
-| ↑ / ↓ | 版を選ぶ |
-| ↩ | 選んだ版の全文をコピーする |
-| ⌘A | 本文だけを全文選択する（一覧は選ばない） |
-| ⌘C | 本文で選んだ部分をコピーする |
-| Esc / ⌘Y | 閉じてノートに戻る |
+| ↑ / ↓ | Select a version |
+| ↩ | Copies the whole text of the selected version |
+| ⌘A | Selects all of the text only (not the list) |
+| ⌘C | Copies what is selected in the text |
+| Esc / ⌘Y | Closes the view and goes back to the note |
 
-### 5.6 設定画面
+### 5.6 Settings
 
 **Data folder**
 
-- 見出し「Notes folder」を「Data folder」に改め、ここで notepanel フォルダを選ぶ。「Use Default」と「Choose…」はそのまま残す。
-- 表示するのは選んだパスだけで、中の `Notes` と `History` のパスは表示しない。誤って既存の Notes フォルダそのものを選んだ場合（`Notes/Notes` ができてしまう場合）を自動で検出する処理も作らない。
-- 設定のキーは `folder` から新しいキー `dataFolder` に替える。既定は `~/Library/Application Support/notepanel`（§6）。
-- フォルダを切り替えたら、`NoteStore.setFolder` でノートのフォルダ、履歴フォルダ、`settings.json` の場所をまとめて替える。今は `backups` が `let` なので、ノートのフォルダしか替わらない。
+- The heading "Notes folder" becomes "Data folder", and this is where the notepanel folder is
+  chosen. "Use Default" and "Choose…" stay as they are.
+- Only the chosen path is shown, not the paths of `Notes` and `History` inside it. Nothing detects
+  the case where an existing Notes folder itself is chosen by mistake, which makes a `Notes/Notes`.
+- The setting's key changes from `folder` to a new key, `dataFolder`. The default is
+  `~/Library/Application Support/notepanel` (§6).
+- When the folder is switched, `NoteStore.setFolder` changes the notes folder, the history folder
+  and the place of `settings.json` together. As it is now, `backups` is a `let`, so only the notes
+  folder changes.
 
 **Keep history**
 
-- Data folder の欄に、保持期間を選ぶメニュー「Keep history」を置く。選択肢は "For 1 year" と "Forever" で、既定は "Forever" とする。
-- 値は `<notepanel フォルダ>/settings.json` に `{"keepHistory": "1 year"}` または `{"keepHistory": "forever"}` として保存する。`UserDefaults` には置かない（§4.5）。ファイルがなければ "Forever" として扱い、期間を変えたときに初めて作る。
-- 設定画面を開いたときと、notepanel フォルダを切り替えたときに、`settings.json` を読み直して表示する。
-- "Forever" から "For 1 year" に変えるときは、次の確認を出す。
-  - 文言：「Delete versions older than 1 year?」と「This deletes them for every note in this data folder. You can’t undo this.」
-  - ボタン：「Delete」（`hasDestructiveAction`）と「Cancel」。元に戻せない操作なので、既定ボタン（↩）は「Cancel」にする。ゴミ箱への移動の確認（既定ボタンが実行側）とは扱いを変える。
-  - 「Delete」を選んだら、`settings.json` を書き、続けて全ノートの版を一度に間引く。`settings.json` を書けなかったら、メニューを元に戻し、何も消さない。
-  - 「Cancel」を選んだら、メニューを元に戻す。
-- "For 1 year" から "Forever" に変えるときは、確認を出さずに `settings.json` を書く。すでに消えた版は戻らない。
+- The Data folder section gets a menu for choosing the retention period, "Keep history". Its choices
+  are "For 1 year" and "Forever", and the default is "Forever".
+- The value is saved in `<notepanel folder>/settings.json` as `{"keepHistory": "1 year"}` or
+  `{"keepHistory": "forever"}`. It isn't put in `UserDefaults` (§4.5). With no file, the period is
+  taken as "Forever", and the file is first made when the period is changed.
+- `settings.json` is read again and shown when Settings opens and when the notepanel folder is
+  switched.
+- Changing from "Forever" to "For 1 year" asks for the following confirmation.
+  - Text: "Delete versions older than 1 year?" and "This deletes them for every note in this data
+    folder. You can’t undo this."
+  - Buttons: "Delete" (`hasDestructiveAction`) and "Cancel". This can't be undone, so the default
+    button (↩) is "Cancel". This differs from the confirmation for moving a note to the Trash, whose
+    default button is the one that goes ahead.
+  - On "Delete", `settings.json` is written, and then the versions of all notes are thinned at once.
+    If `settings.json` can't be written, the menu goes back to what it was and nothing is deleted.
+  - On "Cancel", the menu goes back to what it was.
+- Changing from "For 1 year" to "Forever" writes `settings.json` without asking. Versions that are
+  already deleted don't come back.
 
-### 5.7 メニュー
+### 5.7 Menu
 
-「Open Backups Folder」を「Open History Folder」に改め、今の notepanel フォルダの `History` を開く（なければ作る）。削除したノートや、Finder で名前を変えたノートの版（`(old …)` に退けたものを含む）を探すときに使う。
+"Open Backups Folder" becomes "Open History Folder", and opens `History` in the notepanel folder in
+use, making it if it doesn't exist. It is for finding the versions of notes that were deleted or
+were renamed in Finder, including those set aside as `(old …)`.
 
-### 5.8 ブリッジのメッセージ
+### 5.8 Bridge messages
 
-表8：追加・変更するメッセージ
+Table 8: Messages added or changed
 
-| 向き | 名前 | 内容 |
+| Direction | Name | Contents |
 |---|---|---|
-| Swift→JS | `history` | `{id, versions: [{date, text}]}`：履歴画面を開く。開いていれば閉じる（切替画面の `switcher` と同じ）。`date` は ISO 8601 の文字列 |
-| JS→Swift | `copy` | 既存のメッセージをそのまま使う |
-| JS→Swift | `historyShown` | `{shown}`：画面を開いたか閉じたか。保存状態のアイコンの表示に使う |
+| Swift→JS | `history` | `{id, versions: [{date, text}]}`: opens the history view, or closes it if it is open (as `switcher` does for the switcher). `date` is an ISO 8601 string |
+| JS→Swift | `copy` | The existing message, used as it is |
+| JS→Swift | `historyShown` | `{shown}`: whether the view has opened or closed. Used for how the save icon looks |
 
-### 5.9 ショートカット
+### 5.9 Keys
 
-- ⌘Y を `PanelController` の `panel.commands` に加える。`NotePanel.takes` は `commands` を参照しているので、設定画面では ⌘Y をショートカットに割り当てられなくなる。
-- CodeMirror の macOS 用キーマップでは、やり直しは ⇧⌘Z で、⌘Y は使われていない（同梱の `web/editor.js` で確認済み）。
-- キー操作の一覧（`KeysWindow`）に、⌘Y の行と、表7 の操作を加える。
+- ⌘Y is added to `panel.commands` in `PanelController`. `NotePanel.takes` looks at `commands`, so
+  Settings no longer lets ⌘Y be assigned to a shortcut.
+- In CodeMirror's keymap for macOS, redo is ⇧⌘Z and ⌘Y isn't used (checked in the bundled
+  `web/editor.js`).
+- The list of keys (`KeysWindow`) gets a row for ⌘Y, and the keys of Table 7.
 
-## 6. 移行
+## 6. Migration
 
-- 30 日ルール、`pruneBackups`、`Prefs.backups` を削除する。
-- 旧 `Backups/` は残す。新しいコードは旧 `Backups/` を読まず、中身を `History` へ移す処理も、消す処理も作らない。移さない理由は、古い版がノート名で並んでいて、ノートの名前は 1 行目に追従して変わるため、どの版がどのノートのものかを確実には対応づけられないことである。不要なら利用者が手動で消す。
-- 設定キー `folder` からの移行コードは書かない。
-  - 既定のフォルダのままなら、何もしなくてよい（ノートの場所は変わらない）。
-  - ノートのフォルダを変更していた利用者は、更新後は既定の notepanel フォルダで開く。notepanel フォルダを選び直し、ノートをその中の `Notes/` に移してもらう。元のノートはそのまま残り、失われない。
-  - 以上をリリースノートに書く。
-- Homebrew の cask：`.github/workflows/release.yml` が書く cask の `zap` に、既定の notepanel フォルダの `History` と `settings.json` を加える。旧 `Backups` も残す。既定の場所以外にある notepanel フォルダは、ノートと同じく `zap` の対象外とする。
-- 文書を更新する：`docs/design.md`（§5.1 のメニュー、§5.3、§5.7、§5.8 の表、§5.9、§6、§8）、`README.md`、`README.ja.md`（バックアップの説明、メニュー、アンインストール）。
+- The 30-day rule, `pruneBackups` and `Prefs.backups` are removed.
+- The old `Backups/` stays. The new code doesn't read it, and nothing is written to move its
+  contents to `History` or to delete them. They aren't moved because the old versions are filed by
+  note name, and names change to follow the first line, so versions can't be reliably matched to
+  their notes. Users who don't need it delete it by hand.
+- No migration code is written for the `folder` setting.
+  - With the default folder, there is nothing to do (the notes stay where they are).
+  - For users who had changed the notes folder, the app opens with the default notepanel folder
+    after the update. They choose a notepanel folder again and move their notes into its `Notes/`.
+    The original notes stay where they were, and none are lost.
+  - The release notes say all of this.
+- The Homebrew cask: `History` and `settings.json` of the default notepanel folder are added to the
+  `zap` of the cask that `.github/workflows/release.yml` writes. The old `Backups` stays in it too.
+  A notepanel folder anywhere other than the default place is left out of `zap`, as the notes are.
+- The documents are updated: `docs/design.md` (the menu in §5.1, §5.3, §5.7, the table in §5.8,
+  §5.9, §6 and §8), and `README.md` and `README.ja.md` (the description of backups, the menu, and
+  uninstalling).
 
-## 7. 変更するファイル
+## 7. Files changed
 
-この節は、実装した時点のファイルで書いている。その後のファイルの分け方は `docs/design.md` の表 2 にある。
+This section names the files as they were when this design was implemented. Table 2 of
+`docs/design.md` has how the files have been split since.
 
-表9：変更するファイル
+Table 9: Files changed
 
-| ファイル | 変更 |
+| File | Change |
 |---|---|
-| `Sources/NotepanelCore/Logic.swift` | `versionsToKeep`、版のファイル名を日時（UTC からのずれ付き）から作る関数と日時に読む関数、`settings.json` の値を保持期間に読む関数を加える |
-| `Sources/NotepanelCore/NoteStore.swift` | notepanel フォルダを受け取り、`Notes`、`History`、`settings.json` の場所をそこから決める。版の置き場所をノートごとのフォルダにし、版を作る間隔をそのフォルダの最新の版から測り、版を書いた直後に間引く。`lastBackup` を削除する。`move` で履歴のフォルダを移す。ノートが新しい名前を得るとき（`create`、`move`、衝突による別名保存）に、古い履歴フォルダを退ける。`setFolder` で 3 つの場所をまとめて替える。保持期間の読み書きと、全ノートの版の一括の間引きを加える。版の一覧と本文を返すメソッドを加える。`pruneBackups` を削除する |
-| `Sources/Notepanel/Settings.swift` | `Prefs.dataFolder` を加え、`Prefs.folder` と `Prefs.backups` を置き換える。Data folder の見出しとキーを変える。Keep history のメニューと確認を加える |
-| `Sources/Notepanel/App.swift` | `NoteStore` の初期化と、設定変更時の `setFolder` を直す。メニューの項目を変える |
-| `Sources/Notepanel/PanelController.swift` | ⌘Y で版を読み、`history` を送る |
-| `Sources/Notepanel/KeysWindow.swift` | ⌘Y と、履歴画面のキーを加える |
-| `editor/src/main.js`、`editor/src/logic.js` | 履歴画面（一覧、本文、コピー、キー操作）と、日時の書式を作る関数を加える |
-| `web/index.html`、`web/style.css` | 履歴画面の要素と見た目を加える。行の見た目は切替画面のものを使い回す |
-| `Sources/NotepanelChecks/main.swift`、`editor/test/logic.test.js`、`editor/smoke/browser.mjs` | テスト（§8）。`NoteStore` の初期化を使う既存の 10 か所も直す |
-| `.github/workflows/release.yml` | cask の `zap`（§6） |
-| `docs/design.md`、`README.md`、`README.ja.md` | §6 のとおり |
+| `Sources/NotepanelCore/Logic.swift` | Adds `versionsToKeep`, the functions that make a version's file name from a date (with its offset from UTC) and read a name back as a date, and the function that reads the value in `settings.json` as a retention period |
+| `Sources/NotepanelCore/NoteStore.swift` | Takes the notepanel folder and works out the places of `Notes`, `History` and `settings.json` from it. Keeps versions in a folder for each note, measures the interval between versions from the newest version in that folder, and thins right after writing a version. Removes `lastBackup`. Moves the history folder in `move`. Sets an old history folder aside when a note takes a new name (`create`, `move`, saving to a conflict copy). Changes the three places together in `setFolder`. Adds reading and writing the retention period, and thinning the versions of all notes at once. Adds a method that returns a note's versions with their text. Removes `pruneBackups` |
+| `Sources/Notepanel/Settings.swift` | Adds `Prefs.dataFolder`, which replaces `Prefs.folder` and `Prefs.backups`. Changes the heading and the key of Data folder. Adds the Keep history menu and its confirmation |
+| `Sources/Notepanel/App.swift` | Updates how `NoteStore` is created, and the `setFolder` call on a change of settings. Changes the menu item |
+| `Sources/Notepanel/PanelController.swift` | Reads the versions on ⌘Y and sends `history` |
+| `Sources/Notepanel/KeysWindow.swift` | Adds ⌘Y and the history view's keys |
+| `editor/src/main.js`, `editor/src/logic.js` | Add the history view (the list, the text, copying, the keys) and the function that formats dates |
+| `web/index.html`, `web/style.css` | Add the history view's elements and look. Its rows reuse the look of the switcher's rows |
+| `Sources/NotepanelChecks/main.swift`, `editor/test/logic.test.js`, `editor/smoke/browser.mjs` | Tests (§8). The 10 existing places that create a `NoteStore` are updated too |
+| `.github/workflows/release.yml` | The cask's `zap` (§6) |
+| `docs/design.md`, `README.md`, `README.ja.md` | As in §6 |
 
-## 8. テスト
+## 8. Tests
 
-`NotepanelChecks` で次を確かめる。
+`NotepanelChecks` checks the following.
 
-- `versionsToKeep`：
-  - 各段の区切りで、最新の 1 つだけが残る。
-  - `limit` が 1 年なら 1 年より前の版が消え、`nil` なら週に 1 つが残り続ける。
-  - 一度間引いた結果にもう一度適用しても、結果が変わらない。
-- 版のファイル名：あるタイムゾーンで書いた名前を、別のタイムゾーンを既定にした状態で読んでも、同じ時刻になる。後ろに ` 2` が付いた名前も読める。
-- 保持期間の読み取り：`settings.json` がない、壊れている、知らない値が入っている場合は、どれも無期限になる。
-- 版が `History/<ノート名>/` に書かれる。空のノートの版は残さない。間隔より短いあいだは、新しい版を作らない（既存のテストを書き換える）。`NoteStore` を作り直しても（再起動に当たる）、改名のあとでも、間隔の判定は変わらない。
-- 利用者の改名でも、1 行目への追従でも、履歴のフォルダが移る。
-- 古い履歴を退ける：
-  - 消したノートと同じ名前のノートを作ると、古い履歴フォルダが `<名前> (old …)` に退けられ、新しいノートの版は空のフォルダから始まる。
-  - 改名の移動先に古い履歴フォルダがあれば、それを退けてから移す。
-  - 大文字・小文字だけの改名では、自分の履歴を退けない。
-  - ゴミ箱へ移しても、履歴フォルダの名前は変わらない。
-- 日時として読めない名前のファイルは、一覧に出ず、間引きでも消えない。
-- 全ノートの版の一括の間引きで、すべてのノートのフォルダに規則が適用される。
-- `setFolder` のあと、版と `settings.json` が新しい notepanel フォルダで読み書きされる。
+- `versionsToKeep`:
+  - In each bucket of each tier, only the newest version stays.
+  - With a `limit` of one year, versions older than a year go; with `nil`, one a week stays for
+    good.
+  - Applied again to its own result, it changes nothing.
+- Version file names: a name written in one time zone reads as the same moment with another time
+  zone as the default. A name with ` 2` at the end can be read too.
+- Reading the retention period: a missing `settings.json`, a damaged one, and one with an unknown
+  value all give forever.
+- Versions are written to `History/<note name>/`. No version is kept of an empty note. No new
+  version is made within the interval (existing tests are rewritten). The interval check holds after
+  the `NoteStore` is created again (which stands for a restart) and after a rename.
+- The history folder moves both on a rename by the user and on following the first line.
+- Setting old history aside:
+  - Creating a note with the name of a deleted one sets the old history folder aside as
+    `<name> (old …)`, and the new note's versions start in an empty folder.
+  - If an old history folder is where a rename goes, it is set aside before the move.
+  - A rename that changes only the case doesn't set the note's own history aside.
+  - Moving a note to the Trash doesn't change its history folder's name.
+- A file whose name can't be read as a date isn't listed, and thinning doesn't delete it.
+- Thinning the versions of all notes at once applies the rule to every note's folder.
+- After `setFolder`, versions and `settings.json` are read and written in the new notepanel folder.
 
-`editor/test/logic.test.js` で、日時の書式を作る関数（Today、Yesterday、同じ年、前の年）を確かめる。
+`editor/test/logic.test.js` checks the function that formats dates (Today, Yesterday, the same year,
+an earlier year).
 
-`editor/smoke/browser.mjs`（ヘッドレス Chrome）で、履歴画面を確かめる：⌘Y で開いて本文が見えなくなること、↑↓ で選ぶこと、↩ と行のボタンでのコピー、⌘A が本文だけを選ぶこと、Esc で閉じてノートが変わっていないこと、版がないときの表示、⌘Y と別のノートを開くことで閉じ、切替画面の印では閉じないこと。
+`editor/smoke/browser.mjs` (headless Chrome) checks the history view: that ⌘Y opens it and the note
+goes out of sight; selecting with ↑↓; copying with ↩ and with a row's button; that ⌘A selects only
+the text; that Esc closes it with the note unchanged; what shows with no versions; and that ⌘Y and
+opening another note close it, while the switcher's marks don't.
 
-## 9. 既知の制約
+## 9. Known limits
 
-- Finder でノートの名前を変えると、版は旧名のフォルダに残り、ノートから切り離される。旧名が次に使われたときには `(old …)` に退けられる。どちらの場合も、版は消えずに「Open History Folder」から見える。
-- `(old …)` の日時は退けた時刻で、ノートを消した時刻ではない。最後に編集したおおよその時刻は、フォルダの中でいちばん新しい版のファイル名から分かる。
-- 複数の Mac で同じ notepanel フォルダを使う場合：
-  - 他の Mac で作ったノートの履歴フォルダが、ノート本体より先に同期されてくると、そのノートの履歴を古い残りと誤認して `(old …)` に退けることがある。
-  - 保持期間を短くしたとき、その Mac では全ノートの版をすぐに間引く。他の Mac では、各ノートの版を次に作ったときに間引く。どちらも規則は同じなので、結果は一致する。
-- 履歴画面で本文の一部をコピーするには、マウスで選ぶ必要がある（本文を `<pre>` で表示するため）。キーボードで選びたくなったら、読み取り専用の CodeMirror に替える。
-- notepanel フォルダを消すと、履歴も一緒に消える。ディスクの故障に備えるのは Time Machine などの役目とする（§1）。
-- 未確認：iCloud Drive の「Mac のストレージを最適化」で、版のファイルや `settings.json` がローカルから外された場合の挙動。ダウンロードされるまで読めないはずである。`settings.json` が読めなければ無期限として扱うので、版が消える側には倒れない。
+- When a note is renamed in Finder, its versions stay in the folder with the old name, cut off from
+  the note. The next time the old name is used, they are set aside as `(old …)`. In both cases the
+  versions aren't deleted, and can be seen from "Open History Folder".
+- The date in `(old …)` is when the folder was set aside, not when the note was deleted. Roughly
+  when the note was last edited can be told from the file name of the newest version in the folder.
+- With several Macs using the same notepanel folder:
+  - If the history folder of a note made on another Mac syncs before the note itself, that note's
+    history may be taken for old leftovers and set aside as `(old …)`.
+  - When the retention period is shortened, that Mac thins the versions of all notes at once. The
+    other Macs thin each note's versions the next time they make a version of it. The rule is the
+    same on all of them, so the results agree.
+- Copying part of the text in the history view needs selecting it with the mouse, because the text
+  is shown in a `<pre>`. If selecting with the keyboard comes to be wanted, replace it with a
+  read-only CodeMirror.
+- Deleting the notepanel folder deletes the history with it. Protecting against a failed disk is the
+  job of Time Machine and the like (§1).
+- Not checked: what happens when iCloud Drive's "Optimize Mac Storage" removes version files or
+  `settings.json` from local storage. They shouldn't be readable until they are downloaded. An
+  unreadable `settings.json` is taken as forever, so this doesn't err toward deleting versions.
 
-## 10. 決定事項
+## 10. Decisions
 
-表10：決定事項
+Table 10: Decisions
 
-| # | 事項 | 決定 |
+| # | Matter | Decision |
 |---|---|---|
-| 1 | 保存の方式 | 全文コピーを続ける（§4.1） |
-| 2 | 版を作る時機 | 変更したときだけ。定時のスナップショットは作らない（§4.2） |
-| 3 | 保存先 | notepanel フォルダを選び、中に `Notes` と `History` を置く（§4.3） |
-| 4 | 履歴画面でできること | コピーだけ。復元はしない（§4.4） |
-| 5 | 30 日ルール | 廃止し、§5.3 の規則に刷新する |
-| 6 | 保持期間 | 設定で "For 1 year" と "Forever" から選ぶ。既定は "Forever"（§4.5） |
-| 7 | 保持期間の保存先 | notepanel フォルダの `settings.json`（§4.5、§5.6） |
-| 8 | 履歴画面の本文の表示 | `<pre>`（§5.5） |
-| 9 | 設定キー `folder` からの移行 | 移行コードは書かない。リリースノートで知らせる（§6） |
-| 10 | 旧 `Backups/` | 残す。不要なら利用者が手動で消す（§6） |
-| 11 | 履歴画面を開くキー | ⌘Y（§5.9） |
-| 12 | 履歴フォルダの名前 | `History`（§5.1） |
-| 13 | 設定画面の見出し | "Data folder"（§5.6） |
-| 14 | もう存在しないノートの履歴 | ゴミ箱へ移すときは名前を変えない。同じ名前が次に使われるときに `<名前> (old <日時>)` に改名して退ける（§5.4） |
-| 15 | 版を作る間隔の判定 | 履歴フォルダの最新の版の日時から測る。`lastBackup` は廃止する（§4.6、§5.2） |
-| 16 | 版の日時と間引きの区切り | ファイル名に UTC からのずれを付ける。区切りは UTC の固定長にする（§4.6、§5.2、§5.3） |
+| 1 | How versions are stored | Keep full copies (§4.1) |
+| 2 | When versions are made | Only on a change. No snapshots on a schedule (§4.2) |
+| 3 | Where versions are stored | Choose a notepanel folder, with `Notes` and `History` in it (§4.3) |
+| 4 | What the history view can do | Copy only. No restore (§4.4) |
+| 5 | The 30-day rule | Removed, and replaced by the rule of §5.3 |
+| 6 | Retention period | Chosen in Settings from "For 1 year" and "Forever". The default is "Forever" (§4.5) |
+| 7 | Where the retention period is saved | `settings.json` in the notepanel folder (§4.5, §5.6) |
+| 8 | How the history view shows the text | `<pre>` (§5.5) |
+| 9 | Migration from the `folder` setting | No migration code. The release notes say what to do (§6) |
+| 10 | The old `Backups/` | Stays. Users who don't need it delete it by hand (§6) |
+| 11 | The key that opens the history view | ⌘Y (§5.9) |
+| 12 | The history folder's name | `History` (§5.1) |
+| 13 | The heading in Settings | "Data folder" (§5.6) |
+| 14 | The history of a note that no longer exists | Not renamed when the note is moved to the Trash. Set aside, renamed `<name> (old <date and time>)`, the next time the same name is used (§5.4) |
+| 15 | Checking the interval between versions | Measured from the date of the newest version in the history folder. `lastBackup` is removed (§4.6, §5.2) |
+| 16 | Version dates and thinning buckets | The file name has the offset from UTC. The buckets have fixed lengths in UTC (§4.6, §5.2, §5.3) |
 
-## 出典
+## Sources
 
-- [Using macOS versions beyond local volumes – The Eclectic Light Company](https://eclecticlight.co/2022/08/08/using-macos-versions-beyond-local-volumes/)
-- [A short history of versions – The Eclectic Light Company](https://eclecticlight.co/2024/04/04/a-short-history-of-versions/)
-- [Apple Support: "The document … is on a volume that does not support permanent version storage"](https://support.apple.com/en-sa/101075)
+- [Using macOS versions beyond local volumes – The Eclectic Light
+  Company](https://eclecticlight.co/2022/08/08/using-macos-versions-beyond-local-volumes/)
+- [A short history of versions – The Eclectic Light
+  Company](https://eclecticlight.co/2024/04/04/a-short-history-of-versions/)
+- [Apple Support: "The document … is on a volume that does not support permanent version
+  storage"](https://support.apple.com/en-sa/101075)

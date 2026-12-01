@@ -155,9 +155,9 @@ open /Applications/notepanel.app
 | `editor/` | エディタのページ（CodeMirror 6）。`web/editor.js` にビルドする |
 | `web/` | パネルが Web ビューで表示するページ |
 | `icon/` | アプリのアイコン。`AppIcon.svg` と、それから作った `AppIcon.icns` |
-| `docs/design.md` | 設計と機能一覧 |
-| `docs/history.md` | ノートの履歴の設計 |
-| `docs/switcher.md` | 切替画面の設計 |
+| `docs/design.ja.md` | 設計と機能一覧 |
+| `docs/history.ja.md` | ノートの履歴の設計 |
+| `docs/switcher.ja.md` | 切替画面の設計 |
 | `docs/releasing.ja.md` | リリースの手順 |
 
 Node が必要なのは、エディタのページを変えるときだけ。`web/editor.js`、`web/katex`（KaTeX。ノートが数式を初めて表示するときにページが読み込む）、この 2 つに含まれるパッケージのライセンスをまとめた `web/THIRD_PARTY_LICENSES.txt` は、リポジトリに含めている。
