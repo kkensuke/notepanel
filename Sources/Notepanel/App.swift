@@ -145,23 +145,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        guard let button = statusItem.button else { return }
-        button.image = NSImage(systemSymbolName: "note.text", accessibilityDescription: "notepanel")
-        button.target = self
-        button.action = #selector(statusItemClicked)
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-    }
-
-    /// A click shows or hides the notes. A right-click, Control-click or Option-click opens the menu.
-    @objc private func statusItemClicked() {
-        let event = NSApp.currentEvent
-        let flags = event?.modifierFlags ?? []
-        guard event?.type == .rightMouseUp || flags.contains(.control) || flags.contains(.option) else {
-            if controller.isVisible { controller.hide() } else { controller.show() }
-            return
-        }
-        // Each item shows the key that does the same in the panel.
+        statusItem.button?.image = NSImage(systemSymbolName: "note.text", accessibilityDescription: "notepanel")
+        // Any click opens the menu: the notes are usually shown with the hot key. Each item shows the
+        // key that does the same in the panel.
         let menu = NSMenu()
+        menu.addItem(menuItem("Show Notes", #selector(showNotes)))
         menu.addItem(menuItem("New Note", #selector(newNote), "n"))
         menu.addItem(menuItem("Search Notes", #selector(searchNotes), "f"))
         menu.addItem(.separator())
@@ -170,10 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(menuItem("Keyboard Shortcuts", #selector(openKeys), "/", [.command, .shift]))
         menu.addItem(menuItem("Open History Folder", #selector(openHistory)))
         menu.addItem(.separator())
+        menu.addItem(menuItem("notepanel on GitHub", #selector(openGitHub)))
         menu.addItem(menuItem("Quit notepanel", #selector(quit), "q"))
         statusItem.menu = menu
-        statusItem.button?.performClick(nil)
-        statusItem.menu = nil
     }
 
     private func menuItem(
@@ -185,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
+    @objc private func showNotes() { controller.show() }
     @objc private func newNote() { controller.newNote() }
     @objc private func searchNotes() { controller.search() }
     @objc private func openSettings() { settingsWindow.show() }
@@ -195,6 +183,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let history = controller.store.history
         try? FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
         NSWorkspace.shared.open(history)
+    }
+    @objc private func openGitHub() {
+        NSWorkspace.shared.open(URL(string: "https://github.com/kkensuke/notepanel")!)
     }
     @objc private func quit() { NSApp.terminate(nil) }
 }
