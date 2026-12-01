@@ -312,7 +312,7 @@ struct SettingsView: View {
         // clicking Use Current, rather than by typing numbers.
         Section {
             if let place = model.place {
-                HStack(spacing: 14) {
+                HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: place.display)
                             .lineLimit(2)
